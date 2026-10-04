@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -116,6 +117,51 @@ class TaskRepository:
         task: Task,
     ):
         task.is_archived = False
+
+        db.commit()
+        db.refresh(task)
+
+        return task
+
+    @staticmethod
+    def submit_result(
+        db: Session,
+        task: Task,
+        result: str,
+        submitted_at: datetime,
+    ):
+        task.result = result
+        task.reviewer_feedback = None
+        task.submitted_at = submitted_at
+        task.reviewed_at = None
+
+        db.commit()
+        db.refresh(task)
+
+        return task
+
+    @staticmethod
+    def approve_review(
+        db: Session,
+        task: Task,
+        reviewed_at: datetime,
+    ):
+        task.reviewed_at = reviewed_at
+
+        db.commit()
+        db.refresh(task)
+
+        return task
+
+    @staticmethod
+    def return_for_changes(
+        db: Session,
+        task: Task,
+        feedback: str,
+        reviewed_at: datetime,
+    ):
+        task.reviewer_feedback = feedback
+        task.reviewed_at = reviewed_at
 
         db.commit()
         db.refresh(task)

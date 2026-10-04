@@ -14,6 +14,9 @@ from app.models.invitation import Invitation
 from app.models.project import Project
 from app.models.task import Task
 
+from app.models.organization_unit import OrganizationUnit
+from app.models.organization_unit_membership import OrganizationUnitMembership
+
 config = context.config
 
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)

@@ -10,22 +10,25 @@ from app.database.session import get_db
 from app.models.user import User
 from app.repositories.project_repository import ProjectRepository
 from app.repositories.task_repository import TaskRepository
+
+from app.services.task_service import TaskService
+
 from app.schemas.task import (
     TaskCreate,
     TaskResponse,
+    TaskResultSubmit,
+    TaskReviewReturn,
     TaskUpdate,
 )
-from app.services.task_service import TaskService
-
 
 router = APIRouter(
-    prefix="/projects",
+    prefix="",
     tags=["Tasks"],
 )
 
 
 @router.post(
-    "/{project_public_id}/tasks",
+    "/projects/{project_public_id}/tasks",
     response_model=TaskResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -57,8 +60,10 @@ def create_task(
         return TaskService.create(
             db,
             project,
+            current_user,
             data,
         )
+
     except ValueError as e:
         raise HTTPException(
             status_code=400,
@@ -67,7 +72,7 @@ def create_task(
 
 
 @router.get(
-    "/{project_public_id}/tasks",
+    "/projects/{project_public_id}/tasks",
     response_model=list[TaskResponse],
 )
 def list_tasks(
@@ -162,6 +167,7 @@ def update_task(
         return TaskService.update(
             db,
             task,
+            current_user,
             data,
         )
     except ValueError as e:
@@ -172,7 +178,7 @@ def update_task(
 
 
 @router.delete(
-    "/{project_public_id}/tasks/{task_public_id}",
+    "/projects/{project_public_id}/tasks/{task_public_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def delete_task(
@@ -206,11 +212,140 @@ def delete_task(
         Roles.ADMIN,
     )
 
-    TaskService.delete(
+    try:
+        TaskService.delete(
+            db,
+            task,
+            current_user,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+
+@router.post(
+    "/tasks/{task_public_id}/submit",
+    response_model=TaskResponse,
+)
+def submit_task_result(
+    task_public_id: UUID,
+    data: TaskResultSubmit,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = TaskRepository.get_by_public_id(
         db,
-        task,
-        current_user,
+        task_public_id,
     )
+
+    if task is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found",
+        )
+
+    require_role(
+        db,
+        task.project.organization_id,
+        current_user,
+        Roles.EMPLOYEE,
+    )
+
+    try:
+        return TaskService.submit_result(
+            db,
+            task,
+            current_user,
+            data.result,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e),
+        )
+
+
+@router.post(
+    "/tasks/{task_public_id}/approve",
+    response_model=TaskResponse,
+)
+def approve_task(
+    task_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = TaskRepository.get_by_public_id(
+        db,
+        task_public_id,
+    )
+
+    if task is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found",
+        )
+
+    require_role(
+        db,
+        task.project.organization_id,
+        current_user,
+        Roles.MANAGER,
+    )
+
+    try:
+        return TaskService.approve_review(
+            db,
+            task,
+            current_user,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e),
+        )
+
+
+@router.post(
+    "/tasks/{task_public_id}/return",
+    response_model=TaskResponse,
+)
+def return_task_for_changes(
+    task_public_id: UUID,
+    data: TaskReviewReturn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = TaskRepository.get_by_public_id(
+        db,
+        task_public_id,
+    )
+
+    if task is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found",
+        )
+
+    require_role(
+        db,
+        task.project.organization_id,
+        current_user,
+        Roles.MANAGER,
+    )
+
+    try:
+        return TaskService.return_for_changes(
+            db,
+            task,
+            current_user,
+            data.feedback,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e),
+        )
 
 
 @router.post(
@@ -245,7 +380,9 @@ def restore_task(
         return TaskService.restore(
             db,
             task,
+            current_user,
         )
+
     except ValueError as e:
         raise HTTPException(
             status_code=400,
@@ -285,6 +422,7 @@ def archive_task(
         return TaskService.archive(
             db,
             task,
+            current_user,
         )
     except ValueError as e:
         raise HTTPException(
@@ -325,6 +463,7 @@ def unarchive_task(
         return TaskService.unarchive(
             db,
             task,
+            current_user,
         )
     except ValueError as e:
         raise HTTPException(

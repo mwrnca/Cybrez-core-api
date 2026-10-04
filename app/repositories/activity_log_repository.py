@@ -32,10 +32,12 @@ class ActivityLogRepository:
             "membership": Membership,
             "invitation": Invitation,
         }
+
         public_ids_by_type: dict[str, dict[int, object]] = {}
 
         for target_type, target_ids in target_ids_by_type.items():
             model = target_models.get(target_type)
+
             if model is None:
                 continue
 
@@ -73,6 +75,30 @@ class ActivityLogRepository:
             db.query(ActivityLog)
             .filter(
                 ActivityLog.organization_id == organization_id,
+            )
+            .order_by(
+                ActivityLog.created_at.desc(),
+            )
+            .all()
+        )
+
+        return ActivityLogRepository._attach_target_public_ids(
+            db,
+            activity_logs,
+        )
+
+    @staticmethod
+    def get_by_task(
+        db: Session,
+        organization_id: int,
+        task_id: int,
+    ):
+        activity_logs = (
+            db.query(ActivityLog)
+            .filter(
+                ActivityLog.organization_id == organization_id,
+                ActivityLog.target_type == "task",
+                ActivityLog.target_id == task_id,
             )
             .order_by(
                 ActivityLog.created_at.desc(),

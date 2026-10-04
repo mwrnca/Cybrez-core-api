@@ -88,6 +88,35 @@ class Task(SoftDeleteMixin, Base):
         nullable=True,
     )
 
+    reviewer_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+        index=True,
+    )
+
+    result: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    reviewer_feedback: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    submitted_at: Mapped[DateTime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    reviewed_at: Mapped[DateTime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     created_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -121,6 +150,11 @@ class Task(SoftDeleteMixin, Base):
         foreign_keys=[assignee_id],
     )
 
+    reviewer = relationship(
+        "User",
+        foreign_keys=[reviewer_id],
+    )
+
     comments = relationship(
         "Comment",
         back_populates="task",
@@ -137,3 +171,19 @@ class Task(SoftDeleteMixin, Base):
             return None
 
         return self.organization_unit.public_id
+
+    @property
+    def reviewer_public_id(self):
+        if self.reviewer is None:
+            return None
+
+        return self.reviewer.public_id
+
+    @property
+    def assignee_public_id(self) -> uuid.UUID | None:
+        return self.assignee.public_id if self.assignee else None
+
+
+    @property
+    def reviewer_public_id(self) -> uuid.UUID | None:
+        return self.reviewer.public_id if self.reviewer else None

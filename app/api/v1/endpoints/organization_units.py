@@ -17,6 +17,18 @@ from app.schemas.organization_unit import (
     OrganizationUnitUpdate,
 )
 
+from app.core.roles import Roles
+from app.repositories.organization_unit_membership_repository import (
+    OrganizationUnitMembershipRepository,
+)
+from app.schemas.organization_unit_membership import (
+    OrganizationUnitMemberAdd,
+    OrganizationUnitMemberResponse,
+)
+from app.services.organization_unit_membership_service import (
+    OrganizationUnitMembershipService,
+)
+
 
 router = APIRouter(
     prefix="/organizations/{organization_public_id}/units",
@@ -85,10 +97,7 @@ def create_unit(
         organization_public_id,
     )
 
-    if membership.role not in {
-        "OWNER",
-        "ADMIN",
-    }:
+    if membership.role not in {Roles.OWNER, Roles.ADMIN}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to manage organization units.",
@@ -136,10 +145,7 @@ def update_unit(
         organization_public_id,
     )
 
-    if membership.role not in {
-        "OWNER",
-        "ADMIN",
-    }:
+    if membership.role not in {Roles.OWNER, Roles.ADMIN}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to manage organization units.",
@@ -156,39 +162,43 @@ def update_unit(
             detail="Organization unit not found.",
         )
 
-    parent_id = None
+    values = {}
+    if data.name is not None:
+        values["name"] = data.name
+    if "description" in data.model_fields_set:
+        values["description"] = data.description
 
-    if data.parent_unit_id:
-        parent = OrganizationUnitRepository.get_by_public_id(
-            db,
-            data.parent_unit_id,
-        )
-
-        if not parent or parent.organization_id != organization_public_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Parent unit does not belong to this organization.",
+    if "parent_unit_id" in data.model_fields_set:
+        parent_id = None
+        if data.parent_unit_id:
+            parent = OrganizationUnitRepository.get_by_public_id(
+                db,
+                data.parent_unit_id,
             )
 
-        if parent.id == unit.id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="A unit cannot be its own parent.",
-            )
+            if not parent or parent.organization_id != organization_public_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Parent unit does not belong to this organization.",
+                )
 
-        parent_id = parent.id
+            ancestor = parent
+            visited = set()
+            while ancestor and ancestor.id not in visited:
+                if ancestor.id == unit.id:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="A unit cannot be moved beneath one of its descendants.",
+                    )
+                visited.add(ancestor.id)
+                ancestor = ancestor.parent
 
-    values = {
-        "name": data.name,
-        "description": data.description,
-        "parent_unit_id": parent_id,
-    }
+            parent_id = parent.id
 
-    if data.name is None:
-        values.pop("name")
+        values["parent_unit_id"] = parent_id
 
-    if data.description is None:
-        values.pop("description")
+    if not values:
+        return unit
 
     return OrganizationUnitRepository.update(
         db,
@@ -213,10 +223,7 @@ def delete_unit(
         organization_public_id,
     )
 
-    if membership.role not in {
-        "OWNER",
-        "ADMIN",
-    }:
+    if membership.role not in {Roles.OWNER, Roles.ADMIN}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to manage organization units.",
@@ -234,3 +241,124 @@ def delete_unit(
         )
 
     OrganizationUnitRepository.delete(db, unit)
+
+@router.get(
+    "/{unit_public_id}/members",
+    response_model=list[OrganizationUnitMemberResponse],
+)
+def list_unit_members(
+    organization_public_id: UUID,
+    unit_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    membership = _require_membership(
+        db,
+        current_user,
+        organization_public_id,
+    )
+
+    unit = OrganizationUnitRepository.get_by_public_id(
+        db,
+        unit_public_id,
+    )
+
+    if unit is None or unit.organization_id != organization_public_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization unit not found.",
+        )
+
+    members = (
+        OrganizationUnitMembershipRepository.get_for_unit(
+            db,
+            unit.id,
+        )
+    )
+
+    return members
+
+
+@router.post(
+    "/{unit_public_id}/members",
+    response_model=OrganizationUnitMemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_unit_member(
+    organization_public_id: UUID,
+    unit_public_id: UUID,
+    data: OrganizationUnitMemberAdd,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    membership = _require_membership(
+        db,
+        current_user,
+        organization_public_id,
+    )
+
+    if membership.role not in {
+        Roles.OWNER,
+        Roles.ADMIN,
+        Roles.MANAGER,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to assign members to units.",
+        )
+
+    try:
+        return OrganizationUnitMembershipService.add_member(
+            db=db,
+            organization_id=organization_public_id,
+            unit_public_id=unit_public_id,
+            user_public_id=data.user_id,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+
+
+@router.delete(
+    "/{unit_public_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_unit_member(
+    organization_public_id: UUID,
+    unit_public_id: UUID,
+    user_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    membership = _require_membership(
+        db,
+        current_user,
+        organization_public_id,
+    )
+
+    if membership.role not in {
+        Roles.OWNER,
+        Roles.ADMIN,
+        Roles.MANAGER,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to manage unit members.",
+        )
+
+    try:
+        OrganizationUnitMembershipService.remove_member(
+            db=db,
+            organization_id=organization_public_id,
+            unit_public_id=unit_public_id,
+            user_public_id=user_id,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+
+    return None

@@ -22,6 +22,7 @@ from app.schemas.task_workspace import (
     WorkspaceUnit,
 )
 
+from app.repositories.activity_log_repository import ActivityLogRepository
 
 router = APIRouter(
     prefix="/tasks",
@@ -146,6 +147,13 @@ def get_task_workspace(
             description=task.project.description,
         ),
 
+        project_completed=task.project.is_completed,
+        workspace_blocks=(
+            task.project.workspace_snapshot.get(str(task.public_id))
+            if task.project.workspace_snapshot
+            else None
+        ),
+
         organization=WorkspaceOrganization(
             public_id=organization.public_id,
             name=organization.name,
@@ -172,5 +180,21 @@ def get_task_workspace(
         ),
 
         tools=[],
-        activity=[],
+        activity=[
+            {
+                "public_id": activity.public_id,
+                "organization_public_id": activity.organization_public_id,
+                "user_public_id": activity.user_public_id,
+                "action": activity.action,
+                "target_type": activity.target_type,
+                "target_public_id": activity.target_public_id,
+                "description": activity.description or "",
+                "created_at": activity.created_at,
+            }
+            for activity in ActivityLogRepository.get_by_task(
+                db,
+                organization.id,
+                task.id,
+            )
+        ],
     )

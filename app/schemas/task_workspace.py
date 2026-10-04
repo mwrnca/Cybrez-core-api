@@ -40,6 +40,8 @@ class TaskWorkspaceResponse(BaseModel):
 
     project: WorkspaceProject
     organization: WorkspaceOrganization
+    project_completed: bool
+    workspace_blocks: list[dict] | None = None
 
     organization_unit: WorkspaceUnit | None
     organization_units: list[WorkspaceUnit]

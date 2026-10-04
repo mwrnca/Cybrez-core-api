@@ -3,6 +3,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models.organization_unit import OrganizationUnit
+from app.models.organization_unit_membership import OrganizationUnitMembership
+from app.models.task import Task
 
 
 class OrganizationUnitRepository:
@@ -80,8 +82,7 @@ class OrganizationUnitRepository:
         **values,
     ) -> OrganizationUnit:
         for key, value in values.items():
-            if value is not None:
-                setattr(unit, key, value)
+            setattr(unit, key, value)
 
         db.commit()
         db.refresh(unit)
@@ -93,8 +94,21 @@ class OrganizationUnitRepository:
         db: Session,
         unit: OrganizationUnit,
     ) -> None:
-        unit.deleted_at = __import__("datetime").datetime.now(
-            __import__("datetime").timezone.utc
+        from datetime import datetime, timezone
+
+        for child in unit.children:
+            child.parent_unit_id = unit.parent_unit_id
+
+        db.query(Task).filter(
+            Task.organization_unit_id == unit.id,
+        ).update(
+            {Task.organization_unit_id: None},
+            synchronize_session=False,
         )
+        db.query(OrganizationUnitMembership).filter(
+            OrganizationUnitMembership.organization_unit_id == unit.id,
+        ).delete(synchronize_session=False)
+
+        unit.deleted_at = datetime.now(timezone.utc)
 
         db.commit()

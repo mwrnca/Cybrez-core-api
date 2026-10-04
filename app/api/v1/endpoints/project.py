@@ -12,6 +12,7 @@ from app.models.user import User
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.project_repository import ProjectRepository
 from app.schemas.project import (
+    ProjectCompleteRequest,
     ProjectCreate,
     ProjectResponse,
     ProjectUpdate,
@@ -22,6 +23,48 @@ router = APIRouter(
     prefix="/projects",
     tags=["Projects"],
 )
+
+
+@router.post(
+    "/{project_public_id}/complete",
+    response_model=ProjectResponse,
+)
+def complete_project(
+    project_public_id: UUID,
+    data: ProjectCompleteRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    project = ProjectRepository.get_by_public_id(
+        db,
+        project_public_id,
+    )
+
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
+    require_role(
+        db,
+        project.organization_id,
+        current_user,
+        Roles.MANAGER,
+    )
+
+    try:
+        return ProjectService.complete(
+            db,
+            project,
+            current_user,
+            data,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
 
 
 @router.post(

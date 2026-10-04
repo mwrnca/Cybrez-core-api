@@ -23,7 +23,18 @@ class ProjectResponse(ProjectBase):
     created_at: datetime
     updated_at: datetime
     is_archived: bool
+    is_completed: bool
+    completed_at: datetime | None
 
     model_config = ConfigDict(
         from_attributes=True,
     )
+
+
+class ProjectWorkspaceSnapshotEntry(BaseModel):
+    task_public_id: UUID
+    blocks: list[dict]
+
+
+class ProjectCompleteRequest(BaseModel):
+    workspaces: list[ProjectWorkspaceSnapshotEntry] = Field(default_factory=list)

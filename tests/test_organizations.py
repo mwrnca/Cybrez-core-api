@@ -173,3 +173,100 @@ def test_get_nonexistent_organization(client):
     )
 
     assert response.status_code == 404
+
+
+def test_organization_units_use_public_parent_ids_and_can_clear_parent(client):
+    token = get_token(client)
+    organization_id = create_organization(client, token)
+    headers = auth_header(token)
+
+    parent_response = client.post(
+        f"/api/v1/organizations/{organization_id}/units",
+        json={"name": "Engineering"},
+        headers=headers,
+    )
+    assert parent_response.status_code == 201, parent_response.text
+    parent = parent_response.json()
+    assert parent["parent_unit_id"] is None
+
+    child_response = client.post(
+        f"/api/v1/organizations/{organization_id}/units",
+        json={"name": "Platform", "parent_unit_id": parent["public_id"]},
+        headers=headers,
+    )
+    assert child_response.status_code == 201, child_response.text
+    child = child_response.json()
+    assert child["parent_unit_id"] == parent["public_id"]
+
+    clear_response = client.put(
+        f"/api/v1/organizations/{organization_id}/units/{child['public_id']}",
+        json={"parent_unit_id": None},
+        headers=headers,
+    )
+    assert clear_response.status_code == 200, clear_response.text
+    assert clear_response.json()["parent_unit_id"] is None
+
+
+def test_organization_unit_rejects_parenting_to_descendant(client):
+    token = get_token(client)
+    organization_id = create_organization(client, token)
+    headers = auth_header(token)
+
+    parent = client.post(
+        f"/api/v1/organizations/{organization_id}/units",
+        json={"name": "Parent"},
+        headers=headers,
+    ).json()
+    child_response = client.post(
+        f"/api/v1/organizations/{organization_id}/units",
+        json={"name": "Child", "parent_unit_id": parent["public_id"]},
+        headers=headers,
+    )
+    assert child_response.status_code == 201, child_response.text
+    child = child_response.json()
+
+    response = client.put(
+        f"/api/v1/organizations/{organization_id}/units/{parent['public_id']}",
+        json={"parent_unit_id": child["public_id"]},
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+
+
+def test_deleting_organization_unit_reparents_children(client):
+    token = get_token(client)
+    organization_id = create_organization(client, token)
+    headers = auth_header(token)
+
+    root = client.post(
+        f"/api/v1/organizations/{organization_id}/units",
+        json={"name": "Root"},
+        headers=headers,
+    ).json()
+    deleted_parent = client.post(
+        f"/api/v1/organizations/{organization_id}/units",
+        json={"name": "Temporary", "parent_unit_id": root["public_id"]},
+        headers=headers,
+    ).json()
+    child = client.post(
+        f"/api/v1/organizations/{organization_id}/units",
+        json={"name": "Child", "parent_unit_id": deleted_parent["public_id"]},
+        headers=headers,
+    ).json()
+
+    delete_response = client.delete(
+        f"/api/v1/organizations/{organization_id}/units/{deleted_parent['public_id']}",
+        headers=headers,
+    )
+    assert delete_response.status_code == 204
+
+    units = client.get(
+        f"/api/v1/organizations/{organization_id}/units",
+        headers=headers,
+    )
+    assert units.status_code == 200
+    child_after_delete = next(
+        unit for unit in units.json() if unit["public_id"] == child["public_id"]
+    )
+    assert child_after_delete["parent_unit_id"] == root["public_id"]

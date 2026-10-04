@@ -19,7 +19,10 @@ class OrganizationUnitUpdate(BaseModel):
 class OrganizationUnitResponse(BaseModel):
     public_id: UUID
     organization_id: UUID
-    parent_unit_id: UUID | None
+    parent_unit_id: UUID | None = Field(
+        default=None,
+        validation_alias="parent_public_id",
+    )
     name: str
     description: str | None
     created_at: datetime

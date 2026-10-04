@@ -77,6 +77,16 @@ class OrganizationUnit(SoftDeleteMixin, Base):
         cascade="all, delete-orphan",
     )
 
+    memberships = relationship(
+        "OrganizationUnitMembership",
+        back_populates="organization_unit",
+        cascade="all, delete-orphan",
+    )
+
     @property
     def organization_public_id(self):
         return self.organization.public_id
+
+    @property
+    def parent_public_id(self):
+        return self.parent.public_id if self.parent else None

@@ -10,6 +10,8 @@ from app.models.notification import Notification
 from app.models.persona import Persona
 from app.models.refresh_session import RefreshSession
 from app.models.organization_unit import OrganizationUnit
+from app.models.organization_unit_membership import OrganizationUnitMembership
+
 
 __all__ = [
     "User",
@@ -24,4 +26,5 @@ __all__ = [
     "Persona",
     "RefreshSession",
     "OrganizationUnit",
+    "OrganizationUnitMembership",
 ]

@@ -4,6 +4,7 @@ from tests.test_organizations import (
     organization_payload,
 )
 from uuid import uuid4
+from tests.test_tasks import task_payload
 
 def create_organization(client, token):
 
@@ -332,6 +333,100 @@ def test_unarchive_active_project(client):
     
     response = client.post(
         f"/api/v1/projects/{project_public_id}/unarchive",
+        headers=auth_header(token),
+    )
+
+    assert response.status_code == 400
+
+
+def test_complete_project_persists_workspace_snapshot(client):
+    token = get_token(client)
+    organization_id = create_organization(client, token)
+    project = client.post(
+        f"/api/v1/projects/{organization_id}",
+        json=project_payload(),
+        headers=auth_header(token),
+    ).json()
+    task = client.post(
+        f"/api/v1/projects/{project['public_id']}/tasks",
+        json=task_payload(),
+        headers=auth_header(token),
+    ).json()
+
+    response = client.post(
+        f"/api/v1/projects/{project['public_id']}/complete",
+        json={
+            "workspaces": [{
+                "task_public_id": task["public_id"],
+                "blocks": [{"id": "note-1", "type": "TEXT", "content": "Saved"}],
+            }],
+        },
+        headers=auth_header(token),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["is_completed"] is True
+    assert response.json()["completed_at"] is not None
+
+    workspace = client.get(
+        f"/api/v1/tasks/{task['public_id']}/workspace",
+        headers=auth_header(token),
+    )
+    assert workspace.status_code == 200
+    assert workspace.json()["project_completed"] is True
+    assert workspace.json()["workspace_blocks"][0]["content"] == "Saved"
+
+
+def test_complete_project_rejects_foreign_task_workspace(client):
+    token = get_token(client)
+    organization_id = create_organization(client, token)
+    project_ids = [
+        client.post(
+            f"/api/v1/projects/{organization_id}",
+            json=project_payload(name=f"Project {index}"),
+            headers=auth_header(token),
+        ).json()["public_id"]
+        for index in range(2)
+    ]
+    foreign_task = client.post(
+        f"/api/v1/projects/{project_ids[1]}/tasks",
+        json=task_payload(),
+        headers=auth_header(token),
+    ).json()
+
+    response = client.post(
+        f"/api/v1/projects/{project_ids[0]}/complete",
+        json={"workspaces": [{"task_public_id": foreign_task["public_id"], "blocks": []}]},
+        headers=auth_header(token),
+    )
+
+    assert response.status_code == 400
+
+
+def test_completed_project_tasks_cannot_be_updated(client):
+    token = get_token(client)
+    organization_id = create_organization(client, token)
+    project = client.post(
+        f"/api/v1/projects/{organization_id}",
+        json=project_payload(),
+        headers=auth_header(token),
+    ).json()
+    task = client.post(
+        f"/api/v1/projects/{project['public_id']}/tasks",
+        json=task_payload(),
+        headers=auth_header(token),
+    ).json()
+
+    completed = client.post(
+        f"/api/v1/projects/{project['public_id']}/complete",
+        json={"workspaces": []},
+        headers=auth_header(token),
+    )
+    assert completed.status_code == 200
+
+    response = client.put(
+        f"/api/v1/tasks/{task['public_id']}",
+        json=task_payload() | {"title": "Changed after completion"},
         headers=auth_header(token),
     )
 

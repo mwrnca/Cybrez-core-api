@@ -1,13 +1,16 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.models.organization import Organization
 from app.models.project import Project
+from app.models.task import Task
 from app.models.user import User
 
 from app.repositories.project_repository import ProjectRepository
 from app.schemas.project import (
+    ProjectCompleteRequest,
     ProjectCreate,
     ProjectUpdate,
 )
@@ -15,6 +18,57 @@ from app.services.activity_log_service import ActivityLogService
 
 
 class ProjectService:
+
+    @staticmethod
+    def complete(
+        db: Session,
+        project: Project,
+        current_user: User,
+        data: ProjectCompleteRequest,
+    ):
+        if project.is_completed:
+            raise ValueError("Project is already completed")
+
+        task_ids = [entry.task_public_id for entry in data.workspaces]
+        if len(task_ids) != len(set(task_ids)):
+            raise ValueError("Workspace snapshots contain duplicate tasks")
+
+        if task_ids:
+            matching_tasks = (
+                db.query(Task.public_id)
+                .filter(
+                    Task.project_id == project.id,
+                    Task.public_id.in_(task_ids),
+                    Task.deleted_at.is_(None),
+                )
+                .all()
+            )
+            if len(matching_tasks) != len(task_ids):
+                raise ValueError("A workspace task does not belong to this project")
+
+        project.workspace_snapshot = {
+            str(entry.task_public_id): entry.blocks
+            for entry in data.workspaces
+        }
+        project.is_completed = True
+        project.completed_at = datetime.now(timezone.utc)
+        project.completed_by_user_id = current_user.public_id
+
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        ActivityLogService.log(
+            db=db,
+            organization_id=project.organization.id,
+            user_id=current_user.id,
+            action="project_completed",
+            target_type="project",
+            target_id=project.id,
+            description=f"Completed project '{project.name}'",
+        )
+
+        return project
 
     @staticmethod
     def create(

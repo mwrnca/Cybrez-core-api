@@ -111,3 +111,9 @@ class User(SoftDeleteMixin, Base):
         foreign_keys="Persona.user_id",
         cascade="all, delete-orphan",
     )
+
+    organization_unit_memberships = relationship(
+        "OrganizationUnitMembership",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
