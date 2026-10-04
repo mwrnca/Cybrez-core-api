@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     DateTime,
+    Boolean,
     ForeignKey,
     Integer,
     String,
@@ -53,6 +54,12 @@ class Organization(SoftDeleteMixin, Base):
     logo_url: Mapped[str | None] = mapped_column(
         String(500),
         nullable=True,
+    )
+
+    is_directory_visible: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
     )
 
     owner_id: Mapped[uuid.UUID] = mapped_column(

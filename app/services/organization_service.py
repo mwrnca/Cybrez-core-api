@@ -73,6 +73,7 @@ class OrganizationService:
             slug=slug,
             description=data.description,
             logo_url=data.logo_url,
+            is_directory_visible=data.is_directory_visible,
             owner_id=current_user.public_id,
         )
 
@@ -193,11 +194,14 @@ class OrganizationService:
             organization.name = data.name
             organization.slug = slug
 
-        if data.description is not None:
+        if "description" in data.model_fields_set:
             organization.description = data.description
 
-        if data.logo_url is not None:
+        if "logo_url" in data.model_fields_set:
             organization.logo_url = data.logo_url
+
+        if data.is_directory_visible is not None:
+            organization.is_directory_visible = data.is_directory_visible
 
         organization = OrganizationRepository.update(
             db,

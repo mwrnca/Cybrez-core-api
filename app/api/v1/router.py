@@ -14,6 +14,8 @@ from app.api.v1.endpoints import (
     notification,
     persona,
     directory,
+    service_offering,
+    conversation,
 )
 
 from app.api.v1.endpoints import search
@@ -34,6 +36,8 @@ api_router.include_router(dashboard.router)
 api_router.include_router(notification.router)
 api_router.include_router(persona.router)
 api_router.include_router(directory.router)
+api_router.include_router(service_offering.router)
+api_router.include_router(conversation.router)
 api_router.include_router(search.router)
 api_router.include_router(organization_units_router)
 api_router.include_router(task_workspace_router)

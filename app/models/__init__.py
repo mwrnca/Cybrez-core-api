@@ -11,6 +11,9 @@ from app.models.persona import Persona
 from app.models.refresh_session import RefreshSession
 from app.models.organization_unit import OrganizationUnit
 from app.models.organization_unit_membership import OrganizationUnitMembership
+from app.models.service_offering import ServiceOffering
+from app.models.conversation import Conversation
+from app.models.direct_message import DirectMessage
 
 
 __all__ = [
@@ -27,4 +30,7 @@ __all__ = [
     "RefreshSession",
     "OrganizationUnit",
     "OrganizationUnitMembership",
+    "ServiceOffering",
+    "Conversation",
+    "DirectMessage",
 ]

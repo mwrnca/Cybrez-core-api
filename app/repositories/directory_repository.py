@@ -5,9 +5,35 @@ from sqlalchemy.orm import Session
 from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.user import User
+from app.models.service_offering import ServiceOffering
+from app.models.persona import Persona
 
 
 class DirectoryRepository:
+
+    @staticmethod
+    def get_public_organizations(db: Session):
+        return (
+            db.query(Organization)
+            .filter(
+                Organization.is_directory_visible.is_(True),
+                Organization.deleted_at.is_(None),
+            )
+            .order_by(Organization.name.asc())
+            .all()
+        )
+
+    @staticmethod
+    def get_public_organization(db: Session, public_id: UUID):
+        return (
+            db.query(Organization)
+            .filter(
+                Organization.public_id == public_id,
+                Organization.is_directory_visible.is_(True),
+                Organization.deleted_at.is_(None),
+            )
+            .first()
+        )
 
     @staticmethod
     def get_people(
