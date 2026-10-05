@@ -85,27 +85,37 @@ def list_tasks(
         project_public_id,
     )
 
-    if project is None:
+    if not project:
         raise HTTPException(
-            status_code=404,
-            detail="Project not found",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found.",
         )
 
-    require_role(
+    membership = require_role(
         db,
-        project.organization_id,
+        project.organization.public_id,
         current_user,
         Roles.VIEWER,
     )
 
-    return TaskService.get_all(
+    if membership.role in {
+        Roles.MANAGER,
+        Roles.ADMIN,
+        Roles.OWNER,
+    }:
+        return TaskRepository.get_by_project(
+            db,
+            project.id,
+        )
+
+    return TaskRepository.get_by_assignee_and_project(
         db,
+        current_user.id,
         project.id,
     )
 
-
 @router.get(
-    "/tasks/{task_public_id}",
+    "/{task_public_id}",
     response_model=TaskResponse,
 )
 def get_task(
@@ -118,21 +128,30 @@ def get_task(
         task_public_id,
     )
 
-    if task is None:
+    if not task or task.deleted_at is not None:
         raise HTTPException(
-            status_code=404,
-            detail="Task not found",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Task not found.",
         )
 
-    require_role(
+    membership = require_role(
         db,
-        task.project.organization_id,
+        task.project.organization.public_id,
         current_user,
         Roles.VIEWER,
     )
 
-    return task
+    if membership.role not in {
+        Roles.MANAGER,
+        Roles.ADMIN,
+        Roles.OWNER,
+    } and task.assignee_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Task not found.",
+        )
 
+    return task
 
 @router.put(
     "/tasks/{task_public_id}",

@@ -23,19 +23,20 @@ from app.schemas.task_workspace import (
 )
 
 from app.repositories.activity_log_repository import ActivityLogRepository
+from app.repositories.activity_log_repository import ActivityLogRepository
+from app.repositories.task_repository import TaskRepository
 
+from app.schemas.task import TaskResponse
 router = APIRouter(
     prefix="/tasks",
     tags=["Task Workspace"],
 )
-
 
 def _get_task_for_user(
     db: Session,
     task_public_id: UUID,
     current_user: User,
 ) -> Task:
-
     task = (
         db.query(Task)
         .filter(
@@ -64,11 +65,40 @@ def _get_task_for_user(
 
     if not membership:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You do not have access to this task.",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Task not found.",
         )
 
-    return task
+    # Managers and above can access project tasks.
+    if membership.role in {
+        "manager",
+        "admin",
+        "owner",
+    }:
+        return task
+
+    # Employees/viewers can only access tasks assigned to them.
+    if task.assignee_id == current_user.id:
+        return task
+
+    # Do not reveal that another task exists.
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Task not found.",
+    )
+
+@router.get(
+    "/me",
+    response_model=list[TaskResponse],
+)
+def get_my_tasks(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return TaskRepository.get_by_assignee(
+        db,
+        current_user.id,
+    )
 
 
 @router.get(

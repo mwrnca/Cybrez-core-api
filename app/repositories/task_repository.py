@@ -167,3 +167,41 @@ class TaskRepository:
         db.refresh(task)
 
         return task
+
+    @staticmethod
+    def get_by_assignee(
+        db: Session,
+        user_id: int,
+    ) -> list[Task]:
+        return (
+            db.query(Task)
+            .filter(
+                Task.assignee_id == user_id,
+                Task.deleted_at.is_(None),
+            )
+            .order_by(
+                Task.due_date.asc().nullslast(),
+                Task.created_at.desc(),
+            )
+            .all()
+        )
+
+    @staticmethod
+    def get_by_assignee_and_project(
+        db: Session,
+        user_id: int,
+        project_id: int,
+    ) -> list[Task]:
+        return (
+            db.query(Task)
+            .filter(
+                Task.assignee_id == user_id,
+                Task.project_id == project_id,
+                Task.deleted_at.is_(None),
+            )
+            .order_by(
+                Task.due_date.asc().nullslast(),
+                Task.created_at.desc(),
+            )
+            .all()
+        )

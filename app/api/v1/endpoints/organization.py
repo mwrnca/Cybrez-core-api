@@ -25,7 +25,7 @@ router = APIRouter(
 
 
 @router.post(
-    "/",
+    "",
     response_model=OrganizationResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -48,7 +48,7 @@ def create_organization(
         )
 
 @router.get(
-    "/",
+    "",
     response_model=list[OrganizationResponse],
 )
 def list_organizations(
