@@ -74,6 +74,7 @@ class OrganizationService:
             description=data.description,
             logo_url=data.logo_url,
             is_directory_visible=data.is_directory_visible,
+            organization_type=data.organization_type.value,
             owner_id=current_user.public_id,
         )
 
@@ -202,6 +203,9 @@ class OrganizationService:
 
         if data.is_directory_visible is not None:
             organization.is_directory_visible = data.is_directory_visible
+
+        if data.organization_type is not None:
+            organization.organization_type = data.organization_type.value
 
         organization = OrganizationRepository.update(
             db,

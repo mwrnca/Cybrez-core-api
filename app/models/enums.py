@@ -36,6 +36,14 @@ class TaskPriority(str, Enum):
     high = "high"
     urgent = "urgent"
 
+
+class OrganizationType(str, Enum):
+    GENERAL = "general"
+    SCHOOL = "school"
+    HOTEL = "hotel"
+    LOGISTICS = "logistics"
+
+
 class PersonaType(str, Enum):
     CONSUMER = "consumer"
     PROFESSIONAL = "professional"

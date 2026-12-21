@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import (
     DateTime,
     Boolean,
+    CheckConstraint,
     ForeignKey,
     Integer,
     String,
@@ -14,11 +15,18 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.models.enums import OrganizationType
 from app.models.mixins import SoftDeleteMixin
 
 
 class Organization(SoftDeleteMixin, Base):
     __tablename__ = "organizations"
+    __table_args__ = (
+        CheckConstraint(
+            "organization_type IN ('general', 'school', 'hotel', 'logistics')",
+            name="ck_organizations_organization_type",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(
         Integer,
@@ -59,6 +67,13 @@ class Organization(SoftDeleteMixin, Base):
     is_directory_visible: Mapped[bool] = mapped_column(
         Boolean,
         default=False,
+        nullable=False,
+    )
+
+    organization_type: Mapped[str] = mapped_column(
+        String(30),
+        default=OrganizationType.GENERAL.value,
+        server_default=OrganizationType.GENERAL.value,
         nullable=False,
     )
 

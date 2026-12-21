@@ -65,7 +65,37 @@ def test_create_organization(client):
     assert response.status_code == 201
     assert response.json()["name"] == "Cybrez"
     assert response.json()["slug"] == "cybrez"
+    assert response.json()["organization_type"] == "general"
     assert "public_id" in response.json()
+
+
+def test_create_school_organization(client):
+    token = get_token(client)
+    payload = organization_payload(name="School")
+    payload["organization_type"] = "school"
+
+    response = client.post(
+        "/api/v1/organizations",
+        json=payload,
+        headers=auth_header(token),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["organization_type"] == "school"
+
+
+def test_create_organization_rejects_unknown_type(client):
+    token = get_token(client)
+    payload = organization_payload()
+    payload["organization_type"] = "university"
+
+    response = client.post(
+        "/api/v1/organizations",
+        json=payload,
+        headers=auth_header(token),
+    )
+
+    assert response.status_code == 422
 
 
 def test_list_organizations(client):
@@ -130,6 +160,25 @@ def test_update_organization(client):
     assert response.status_code == 200
     assert response.json()["name"] == "New Name"
     assert response.json()["slug"] == "new-name"
+
+
+def test_update_organization_type(client):
+    token = get_token(client)
+    created = client.post(
+        "/api/v1/organizations",
+        json=organization_payload(),
+        headers=auth_header(token),
+    )
+    organization_public_id = created.json()["public_id"]
+
+    response = client.put(
+        f"/api/v1/organizations/{organization_public_id}",
+        json={"organization_type": "school"},
+        headers=auth_header(token),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["organization_type"] == "school"
 
 
 def test_delete_organization(client):
