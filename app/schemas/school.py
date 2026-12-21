@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import date, datetime, time
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -89,6 +89,33 @@ class SchoolScheduleResponse(BaseModel):
     weekday: int
     start_time: time
     end_time: time
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SchoolEventCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    event_date: date
+    event_time: time
+    place: str = Field(min_length=1, max_length=255)
+
+
+class SchoolEventUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    event_date: date | None = None
+    event_time: time | None = None
+    place: str | None = Field(default=None, min_length=1, max_length=255)
+
+
+class SchoolEventResponse(BaseModel):
+    public_id: UUID
+    organization_id: UUID
+    title: str
+    event_date: date
+    event_time: time
+    place: str
     created_at: datetime
     updated_at: datetime
 

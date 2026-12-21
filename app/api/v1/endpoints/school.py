@@ -10,6 +10,7 @@ from app.database.session import get_db
 from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.school_course import SchoolCourse
+from app.models.school_event import SchoolEvent
 from app.models.school_room import SchoolRoom
 from app.models.school_schedule import SchoolSchedule
 from app.models.user import User
@@ -19,6 +20,9 @@ from app.schemas.school import (
     SchoolCourseCreate,
     SchoolCourseResponse,
     SchoolCourseUpdate,
+    SchoolEventCreate,
+    SchoolEventResponse,
+    SchoolEventUpdate,
     SchoolRoomCreate,
     SchoolRoomResponse,
     SchoolRoomUpdate,
@@ -481,3 +485,91 @@ def update_schedule(
     db.commit()
     db.refresh(schedule)
     return schedule
+
+
+@router.get(
+    "/events",
+    response_model=list[SchoolEventResponse],
+)
+def list_events(
+    organization_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization, _ = _require_school_membership(
+        db, organization_public_id, current_user
+    )
+    return (
+        db.query(SchoolEvent)
+        .filter(SchoolEvent.organization_id == organization.public_id)
+        .order_by(SchoolEvent.event_date, SchoolEvent.event_time)
+        .all()
+    )
+
+
+@router.post(
+    "/events",
+    response_model=SchoolEventResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_event(
+    organization_public_id: UUID,
+    data: SchoolEventCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization, _ = _require_school_membership(
+        db, organization_public_id, current_user, manage=True
+    )
+    event = SchoolEvent(
+        organization_id=organization.public_id,
+        title=data.title,
+        event_date=data.event_date,
+        event_time=data.event_time,
+        place=data.place,
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+    return event
+
+
+@router.put(
+    "/events/{event_public_id}",
+    response_model=SchoolEventResponse,
+)
+def update_event(
+    organization_public_id: UUID,
+    event_public_id: UUID,
+    data: SchoolEventUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_school_membership(
+        db, organization_public_id, current_user, manage=True
+    )
+    event = (
+        db.query(SchoolEvent)
+        .filter(
+            SchoolEvent.public_id == event_public_id,
+            SchoolEvent.organization_id == organization_public_id,
+        )
+        .first()
+    )
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="School event not found.",
+        )
+
+    if data.title is not None:
+        event.title = data.title
+    if data.event_date is not None:
+        event.event_date = data.event_date
+    if data.event_time is not None:
+        event.event_time = data.event_time
+    if data.place is not None:
+        event.place = data.place
+    db.commit()
+    db.refresh(event)
+    return event

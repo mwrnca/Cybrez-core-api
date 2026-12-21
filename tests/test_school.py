@@ -389,3 +389,65 @@ def test_lecturers_only_receive_their_own_schedules(client):
     assert lecturer_list.status_code == 200
     assert len(lecturer_list.json()) == 1
     assert lecturer_list.json()[0]["course_name"] == "Lecturer Course"
+
+
+def test_school_events_can_be_managed_by_admins_and_read_by_members(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    events_url = f"/api/v1/organizations/{organization_id}/school/events"
+    created = client.post(
+        events_url,
+        json={
+            "title": "Open Day",
+            "event_date": "2026-10-14",
+            "event_time": "14:30",
+            "place": "Main Hall",
+        },
+        headers=auth_header(owner_token),
+    )
+    assert created.status_code == 201, created.text
+    event_id = created.json()["public_id"]
+    assert created.json()["title"] == "Open Day"
+    assert created.json()["place"] == "Main Hall"
+
+    viewer = register_user(client, "viewer@example.com", "Viewer")
+    added_viewer = client.post(
+        f"/api/v1/organizations/{organization_id}/members",
+        json={"user_id": viewer["public_id"], "role": "viewer"},
+        headers=auth_header(owner_token),
+    )
+    assert added_viewer.status_code == 201
+    viewer_token = login(client, viewer["email"])
+
+    listed = client.get(events_url, headers=auth_header(viewer_token))
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+
+    denied = client.post(
+        events_url,
+        json={
+            "title": "Unauthorized Event",
+            "event_date": "2026-10-15",
+            "event_time": "15:00",
+            "place": "Library",
+        },
+        headers=auth_header(viewer_token),
+    )
+    assert denied.status_code == 403
+
+    updated = client.put(
+        f"{events_url}/{event_id}",
+        json={
+            "title": "Updated Open Day",
+            "event_date": "2026-10-16",
+            "event_time": "15:30",
+            "place": "Auditorium",
+        },
+        headers=auth_header(owner_token),
+    )
+    assert updated.status_code == 200
+    assert updated.json()["title"] == "Updated Open Day"
+    assert updated.json()["event_date"] == "2026-10-16"
+    assert updated.json()["event_time"].startswith("15:30")
+    assert updated.json()["place"] == "Auditorium"
