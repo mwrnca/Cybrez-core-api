@@ -4,6 +4,7 @@ from http.cookies import SimpleCookie
 from app.core.security import create_refresh_token, decode_refresh_token
 from app.config.settings import settings
 from app.models.refresh_session import RefreshSession
+from app.models.user import User
 
 
 def register_and_login(client, email):
@@ -47,6 +48,30 @@ def test_register(client):
     assert response.status_code == 201
 
 
+def test_register_rejects_password_shorter_than_eight_characters(client, db):
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "weak-password@example.com",
+            "password": "12345",
+            "full_name": "Weak Password User",
+        },
+    )
+
+    assert response.status_code == 422
+    assert any(
+        error["loc"] == ["body", "password"]
+        and error["type"] == "string_too_short"
+        for error in response.json()["detail"]
+    )
+    assert (
+        db.query(User)
+        .filter_by(email="weak-password@example.com")
+        .first()
+        is None
+    )
+
+
 def test_register_duplicate_email(client):
     client.post(
         "/api/v1/auth/register",
@@ -67,6 +92,7 @@ def test_register_duplicate_email(client):
     )
 
     assert response.status_code == 400
+    assert response.json()["detail"] == "Email already exists"
 
 
 def test_login(client):
