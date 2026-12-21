@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
+    debug=settings.DEBUG,
 )
 
 app.add_middleware(
