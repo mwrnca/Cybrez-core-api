@@ -34,6 +34,26 @@ def create_school(client, token, name="School"):
     return response.json()["public_id"]
 
 
+def create_room(client, token, organization_id, name):
+    response = client.post(
+        f"/api/v1/organizations/{organization_id}/school/rooms",
+        json={"name": name},
+        headers=auth_header(token),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def create_course(client, token, organization_id, name, lecturer_id):
+    response = client.post(
+        f"/api/v1/organizations/{organization_id}/school/courses",
+        json={"name": name, "lecturer_id": lecturer_id},
+        headers=auth_header(token),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
 def test_rooms_can_be_created_listed_and_updated_by_school_admin(client):
     owner = register_user(client, "owner@example.com", "Owner")
     owner_token = login(client, owner["email"])
@@ -160,3 +180,154 @@ def test_courses_require_a_school_member_as_lecturer(client):
         headers=auth_header(owner_token),
     )
     assert blocked_removal.status_code == 400
+
+
+def test_schedules_block_room_and_lecturer_clashes(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    room_one = create_room(client, owner_token, organization_id, "Room 1")
+    room_two = create_room(client, owner_token, organization_id, "Room 2")
+    course_one = create_course(
+        client, owner_token, organization_id, "Course 1", owner["public_id"]
+    )
+    course_two = create_course(
+        client, owner_token, organization_id, "Course 2", owner["public_id"]
+    )
+    schedules_url = f"/api/v1/organizations/{organization_id}/school/schedules"
+
+    first = client.post(
+        schedules_url,
+        json={
+            "course_id": course_one["public_id"],
+            "room_id": room_one["public_id"],
+            "weekday": 1,
+            "start_time": "09:00",
+            "end_time": "10:00",
+        },
+        headers=auth_header(owner_token),
+    )
+    assert first.status_code == 201, first.text
+    schedule_id = first.json()["public_id"]
+    assert first.json()["course_name"] == "Course 1"
+    assert first.json()["room_name"] == "Room 1"
+
+    room_clash = client.post(
+        schedules_url,
+        json={
+            "course_id": course_two["public_id"],
+            "room_id": room_one["public_id"],
+            "weekday": 1,
+            "start_time": "09:30",
+            "end_time": "10:30",
+        },
+        headers=auth_header(owner_token),
+    )
+    assert room_clash.status_code == 409
+    assert "room" in room_clash.json()["detail"].lower()
+
+    lecturer_clash = client.post(
+        schedules_url,
+        json={
+            "course_id": course_two["public_id"],
+            "room_id": room_two["public_id"],
+            "weekday": 1,
+            "start_time": "09:30",
+            "end_time": "10:30",
+        },
+        headers=auth_header(owner_token),
+    )
+    assert lecturer_clash.status_code == 409
+    assert "lecturer" in lecturer_clash.json()["detail"].lower()
+
+    adjacent = client.post(
+        schedules_url,
+        json={
+            "course_id": course_two["public_id"],
+            "room_id": room_two["public_id"],
+            "weekday": 1,
+            "start_time": "10:00",
+            "end_time": "11:00",
+        },
+        headers=auth_header(owner_token),
+    )
+    assert adjacent.status_code == 201, adjacent.text
+
+    update_clash = client.put(
+        f"{schedules_url}/{schedule_id}",
+        json={"start_time": "09:30", "end_time": "10:30"},
+        headers=auth_header(owner_token),
+    )
+    assert update_clash.status_code == 409
+
+    moved = client.put(
+        f"{schedules_url}/{schedule_id}",
+        json={"weekday": 3},
+        headers=auth_header(owner_token),
+    )
+    assert moved.status_code == 200
+    assert moved.json()["weekday"] == 3
+
+    listed = client.get(schedules_url, headers=auth_header(owner_token))
+    assert listed.status_code == 200
+    assert len(listed.json()) == 2
+
+    invalid_range = client.post(
+        schedules_url,
+        json={
+            "course_id": course_one["public_id"],
+            "room_id": room_one["public_id"],
+            "weekday": 1,
+            "start_time": "12:00",
+            "end_time": "12:00",
+        },
+        headers=auth_header(owner_token),
+    )
+    assert invalid_range.status_code == 422
+
+
+def test_changing_a_course_lecturer_cannot_create_a_clash(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    other_lecturer = register_user(client, "lecturer@example.com", "Lecturer")
+    added_member = client.post(
+        f"/api/v1/organizations/{organization_id}/members",
+        json={"user_id": other_lecturer["public_id"], "role": "employee"},
+        headers=auth_header(owner_token),
+    )
+    assert added_member.status_code == 201
+
+    room_one = create_room(client, owner_token, organization_id, "Room 1")
+    room_two = create_room(client, owner_token, organization_id, "Room 2")
+    owner_course = create_course(
+        client, owner_token, organization_id, "Owner Course", owner["public_id"]
+    )
+    other_course = create_course(
+        client,
+        owner_token,
+        organization_id,
+        "Other Course",
+        other_lecturer["public_id"],
+    )
+    schedules_url = f"/api/v1/organizations/{organization_id}/school/schedules"
+    for course, room in ((owner_course, room_one), (other_course, room_two)):
+        scheduled = client.post(
+            schedules_url,
+            json={
+                "course_id": course["public_id"],
+                "room_id": room["public_id"],
+                "weekday": 2,
+                "start_time": "13:00",
+                "end_time": "14:00",
+            },
+            headers=auth_header(owner_token),
+        )
+        assert scheduled.status_code == 201, scheduled.text
+
+    response = client.put(
+        f"/api/v1/organizations/{organization_id}/school/courses/{other_course['public_id']}",
+        json={"lecturer_id": owner["public_id"]},
+        headers=auth_header(owner_token),
+    )
+    assert response.status_code == 409

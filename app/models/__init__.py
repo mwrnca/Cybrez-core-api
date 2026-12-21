@@ -16,6 +16,7 @@ from app.models.conversation import Conversation
 from app.models.direct_message import DirectMessage
 from app.models.school_room import SchoolRoom
 from app.models.school_course import SchoolCourse
+from app.models.school_schedule import SchoolSchedule
 
 
 __all__ = [
@@ -37,4 +38,5 @@ __all__ = [
     "DirectMessage",
     "SchoolRoom",
     "SchoolCourse",
+    "SchoolSchedule",
 ]

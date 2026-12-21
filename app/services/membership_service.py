@@ -199,6 +199,19 @@ class MembershipService:
                 "The owner cannot be removed"
             )
 
+        organization = (
+            db.query(Organization)
+            .filter(
+                Organization.public_id == membership.organization_id,
+            )
+            .with_for_update()
+            .first()
+        )
+        if organization is None:
+            raise ValueError(
+                "Organization not found"
+            )
+
         assigned_course = (
             db.query(SchoolCourse)
             .filter(
@@ -212,15 +225,6 @@ class MembershipService:
                 "Reassign this member's courses before removing them from the organization"
             )
 
-        organization = (
-            db.query(Organization)
-            .filter(
-                Organization.public_id
-                == membership.organization_id,
-            )
-            .first()
-        )
-
         user = (
             db.query(User)
             .filter(
@@ -228,11 +232,6 @@ class MembershipService:
             )
             .first()
         )
-
-        if organization is None:
-            raise ValueError(
-                "Organization not found"
-            )
 
         if user is None:
             raise ValueError(

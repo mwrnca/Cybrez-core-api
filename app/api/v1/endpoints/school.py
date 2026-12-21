@@ -1,7 +1,8 @@
 from uuid import UUID
+from datetime import time
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.api.dependencies import get_current_user
 from app.core.roles import Roles
@@ -10,6 +11,7 @@ from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.school_course import SchoolCourse
 from app.models.school_room import SchoolRoom
+from app.models.school_schedule import SchoolSchedule
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
 from app.repositories.organization_repository import OrganizationRepository
@@ -20,6 +22,9 @@ from app.schemas.school import (
     SchoolRoomCreate,
     SchoolRoomResponse,
     SchoolRoomUpdate,
+    SchoolScheduleCreate,
+    SchoolScheduleResponse,
+    SchoolScheduleUpdate,
 )
 
 
@@ -121,6 +126,68 @@ def _require_lecturer_membership(
         )
 
 
+def _lock_school_organization(
+    db: Session,
+    organization_id: UUID,
+) -> None:
+    organization = (
+        db.query(Organization)
+        .filter(Organization.public_id == organization_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if organization is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="School organization not found.",
+        )
+
+
+def _ensure_schedule_available(
+    db: Session,
+    organization_id: UUID,
+    course: SchoolCourse,
+    room: SchoolRoom,
+    weekday: int,
+    start_time: time,
+    end_time: time,
+    *,
+    lecturer_id: UUID | None = None,
+    exclude_schedule_id: int | None = None,
+) -> None:
+    overlapping = (
+        db.query(SchoolSchedule)
+        .join(SchoolCourse, SchoolSchedule.course_id == SchoolCourse.id)
+        .filter(
+            SchoolSchedule.organization_id == organization_id,
+            SchoolSchedule.weekday == weekday,
+            SchoolSchedule.start_time < end_time,
+            SchoolSchedule.end_time > start_time,
+        )
+    )
+    if exclude_schedule_id is not None:
+        overlapping = overlapping.filter(SchoolSchedule.id != exclude_schedule_id)
+
+    if overlapping.filter(SchoolSchedule.room_id == room.id).first() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This room is already booked during that time.",
+        )
+
+    assigned_lecturer_id = lecturer_id or course.lecturer_id
+    if (
+        overlapping.filter(
+            SchoolCourse.lecturer_id == assigned_lecturer_id,
+        ).first()
+        is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This lecturer already has a class during that time.",
+        )
+
+
 @router.get(
     "/rooms",
     response_model=list[SchoolRoomResponse],
@@ -216,6 +283,7 @@ def create_course(
     organization, _ = _require_school_membership(
         db, organization_public_id, current_user, manage=True
     )
+    _lock_school_organization(db, organization.public_id)
     _require_lecturer_membership(db, organization.public_id, data.lecturer_id)
     course = SchoolCourse(
         organization_id=organization.public_id,
@@ -240,6 +308,8 @@ def update_course(
     current_user: User = Depends(get_current_user),
 ):
     _require_school_membership(db, organization_public_id, current_user, manage=True)
+    if data.lecturer_id is not None:
+        _lock_school_organization(db, organization_public_id)
     course = _get_course(db, organization_public_id, course_public_id)
     if data.name is not None:
         course.name = data.name
@@ -247,7 +317,162 @@ def update_course(
         _require_lecturer_membership(
             db, organization_public_id, data.lecturer_id
         )
+        if data.lecturer_id != course.lecturer_id:
+            schedules = (
+                db.query(SchoolSchedule)
+                .filter(SchoolSchedule.course_id == course.id)
+                .all()
+            )
+            for schedule in schedules:
+                _ensure_schedule_available(
+                    db,
+                    organization_public_id,
+                    course,
+                    schedule.room,
+                    schedule.weekday,
+                    schedule.start_time,
+                    schedule.end_time,
+                    lecturer_id=data.lecturer_id,
+                    exclude_schedule_id=schedule.id,
+                )
         course.lecturer_id = data.lecturer_id
     db.commit()
     db.refresh(course)
     return course
+
+
+@router.get(
+    "/schedules",
+    response_model=list[SchoolScheduleResponse],
+)
+def list_schedules(
+    organization_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization, _ = _require_school_membership(
+        db, organization_public_id, current_user
+    )
+    return (
+        db.query(SchoolSchedule)
+        .options(
+            joinedload(SchoolSchedule.course).joinedload(SchoolCourse.lecturer),
+            joinedload(SchoolSchedule.room),
+        )
+        .filter(SchoolSchedule.organization_id == organization.public_id)
+        .order_by(
+            SchoolSchedule.weekday,
+            SchoolSchedule.start_time,
+        )
+        .all()
+    )
+
+
+@router.post(
+    "/schedules",
+    response_model=SchoolScheduleResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_schedule(
+    organization_public_id: UUID,
+    data: SchoolScheduleCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization, _ = _require_school_membership(
+        db, organization_public_id, current_user, manage=True
+    )
+    _lock_school_organization(db, organization.public_id)
+    course = _get_course(db, organization.public_id, data.course_id)
+    room = _get_room(db, organization.public_id, data.room_id)
+    _ensure_schedule_available(
+        db,
+        organization.public_id,
+        course,
+        room,
+        data.weekday,
+        data.start_time,
+        data.end_time,
+    )
+    schedule = SchoolSchedule(
+        organization_id=organization.public_id,
+        course_id=course.id,
+        room_id=room.id,
+        weekday=data.weekday,
+        start_time=data.start_time,
+        end_time=data.end_time,
+    )
+    db.add(schedule)
+    db.commit()
+    db.refresh(schedule)
+    return schedule
+
+
+@router.put(
+    "/schedules/{schedule_public_id}",
+    response_model=SchoolScheduleResponse,
+)
+def update_schedule(
+    organization_public_id: UUID,
+    schedule_public_id: UUID,
+    data: SchoolScheduleUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_school_membership(
+        db, organization_public_id, current_user, manage=True
+    )
+    _lock_school_organization(db, organization_public_id)
+    schedule = (
+        db.query(SchoolSchedule)
+        .filter(
+            SchoolSchedule.public_id == schedule_public_id,
+            SchoolSchedule.organization_id == organization_public_id,
+        )
+        .first()
+    )
+    if schedule is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Class schedule not found.",
+        )
+
+    course = (
+        _get_course(db, organization_public_id, data.course_id)
+        if data.course_id is not None
+        else schedule.course
+    )
+    room = (
+        _get_room(db, organization_public_id, data.room_id)
+        if data.room_id is not None
+        else schedule.room
+    )
+    weekday = data.weekday if data.weekday is not None else schedule.weekday
+    start_time = data.start_time if data.start_time is not None else schedule.start_time
+    end_time = data.end_time if data.end_time is not None else schedule.end_time
+
+    if end_time <= start_time:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="End time must be after start time.",
+        )
+
+    _ensure_schedule_available(
+        db,
+        organization_public_id,
+        course,
+        room,
+        weekday,
+        start_time,
+        end_time,
+        exclude_schedule_id=schedule.id,
+    )
+
+    schedule.course_id = course.id
+    schedule.room_id = room.id
+    schedule.weekday = weekday
+    schedule.start_time = start_time
+    schedule.end_time = end_time
+    db.commit()
+    db.refresh(schedule)
+    return schedule

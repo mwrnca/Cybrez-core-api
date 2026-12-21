@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, time
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SchoolRoomCreate(BaseModel):
@@ -38,6 +38,57 @@ class SchoolCourseResponse(BaseModel):
     name: str
     lecturer_id: UUID
     lecturer_name: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SchoolScheduleFields(BaseModel):
+    course_id: UUID
+    room_id: UUID
+    weekday: int = Field(ge=0, le=6)
+    start_time: time
+    end_time: time
+
+    @model_validator(mode="after")
+    def validate_time_range(self):
+        if self.end_time <= self.start_time:
+            raise ValueError("End time must be after start time.")
+        return self
+
+
+class SchoolScheduleCreate(SchoolScheduleFields):
+    pass
+
+
+class SchoolScheduleUpdate(BaseModel):
+    course_id: UUID | None = None
+    room_id: UUID | None = None
+    weekday: int | None = Field(default=None, ge=0, le=6)
+    start_time: time | None = None
+    end_time: time | None = None
+
+    @model_validator(mode="after")
+    def validate_time_range(self):
+        if self.start_time is not None and self.end_time is not None:
+            if self.end_time <= self.start_time:
+                raise ValueError("End time must be after start time.")
+        return self
+
+
+class SchoolScheduleResponse(BaseModel):
+    public_id: UUID
+    organization_id: UUID
+    course_id: UUID = Field(validation_alias="course_public_id")
+    course_name: str
+    room_id: UUID = Field(validation_alias="room_public_id")
+    room_name: str
+    lecturer_id: UUID
+    lecturer_name: str
+    weekday: int
+    start_time: time
+    end_time: time
     created_at: datetime
     updated_at: datetime
 

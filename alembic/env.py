@@ -18,6 +18,7 @@ from app.models.organization_unit import OrganizationUnit
 from app.models.organization_unit_membership import OrganizationUnitMembership
 from app.models.school_room import SchoolRoom
 from app.models.school_course import SchoolCourse
+from app.models.school_schedule import SchoolSchedule
 
 config = context.config
 
