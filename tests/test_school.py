@@ -331,3 +331,61 @@ def test_changing_a_course_lecturer_cannot_create_a_clash(client):
         headers=auth_header(owner_token),
     )
     assert response.status_code == 409
+
+
+def test_lecturers_only_receive_their_own_schedules(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    lecturer = register_user(client, "lecturer@example.com", "Lecturer")
+    added_member = client.post(
+        f"/api/v1/organizations/{organization_id}/members",
+        json={"user_id": lecturer["public_id"], "role": "employee"},
+        headers=auth_header(owner_token),
+    )
+    assert added_member.status_code == 201
+    lecturer_token = login(client, lecturer["email"])
+
+    rooms = [
+        create_room(client, owner_token, organization_id, "Room 1"),
+        create_room(client, owner_token, organization_id, "Room 2"),
+    ]
+    courses = [
+        create_course(client, owner_token, organization_id, "Owner Course", owner["public_id"]),
+        create_course(
+            client,
+            owner_token,
+            organization_id,
+            "Lecturer Course",
+            lecturer["public_id"],
+        ),
+    ]
+    schedules_url = f"/api/v1/organizations/{organization_id}/school/schedules"
+    for index, (course, room) in enumerate(zip(courses, rooms)):
+        scheduled = client.post(
+            schedules_url,
+            json={
+                "course_id": course["public_id"],
+                "room_id": room["public_id"],
+                "weekday": index,
+                "start_time": "09:00",
+                "end_time": "10:00",
+            },
+            headers=auth_header(owner_token),
+        )
+        assert scheduled.status_code == 201, scheduled.text
+
+    admin_list = client.get(
+        schedules_url,
+        headers=auth_header(owner_token),
+    )
+    assert admin_list.status_code == 200
+    assert len(admin_list.json()) == 2
+
+    lecturer_list = client.get(
+        schedules_url,
+        headers=auth_header(lecturer_token),
+    )
+    assert lecturer_list.status_code == 200
+    assert len(lecturer_list.json()) == 1
+    assert lecturer_list.json()[0]["course_name"] == "Lecturer Course"

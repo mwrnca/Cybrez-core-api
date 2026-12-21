@@ -350,22 +350,27 @@ def list_schedules(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _require_school_membership(
+    organization, membership = _require_school_membership(
         db, organization_public_id, current_user
     )
-    return (
+    schedules = (
         db.query(SchoolSchedule)
         .options(
             joinedload(SchoolSchedule.course).joinedload(SchoolCourse.lecturer),
             joinedload(SchoolSchedule.room),
         )
         .filter(SchoolSchedule.organization_id == organization.public_id)
-        .order_by(
-            SchoolSchedule.weekday,
-            SchoolSchedule.start_time,
-        )
-        .all()
     )
+    if membership.role not in {Roles.OWNER, Roles.ADMIN}:
+        schedules = schedules.filter(
+            SchoolSchedule.course.has(
+                SchoolCourse.lecturer_id == current_user.public_id
+            )
+        )
+    return schedules.order_by(
+        SchoolSchedule.weekday,
+        SchoolSchedule.start_time,
+    ).all()
 
 
 @router.post(
