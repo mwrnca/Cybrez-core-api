@@ -115,7 +115,7 @@ def list_tasks(
     )
 
 @router.get(
-    "/{task_public_id}",
+    "/tasks/{task_public_id}",
     response_model=TaskResponse,
 )
 def get_task(

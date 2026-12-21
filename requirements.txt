@@ -12,6 +12,7 @@ colorama==0.4.6
 cryptography==50.0.1
 distlib==0.4.3
 ecdsa==0.19.2
+email-validator==2.4.0
 Faker==40.28.1
 fastapi==0.139.0
 filelock==3.29.3
@@ -34,6 +35,7 @@ pipenv==2026.6.2
 platformdirs==4.10.0
 pluggy==1.6.0
 psycopg2-binary==2.9.12
+psycopg[binary]==3.3.10
 pyasn1==0.6.4
 pycparser==3.0
 pydantic==2.13.4
