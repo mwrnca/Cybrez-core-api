@@ -176,6 +176,44 @@ def test_create_task(client):
     assert data["project_public_id"] == project["public_id"]
 
 
+def test_tasks_cannot_be_assigned_to_non_members(client):
+    token = get_token(client)
+    organization = create_organization(client, token)
+    project = create_project(client, token, organization["public_id"])
+    outsider, _ = create_test_user(client, "outsider@example.com", "Outsider")
+
+    unassigned_task = client.post(
+        f"/api/v1/projects/{project['public_id']}/tasks",
+        json=task_payload(),
+        headers=auth_header(token),
+    )
+    assert unassigned_task.status_code == 201
+
+    assignment_payload = {
+        **task_payload(),
+        "assignee_id": outsider["public_id"],
+    }
+    create_response = client.post(
+        f"/api/v1/projects/{project['public_id']}/tasks",
+        json=assignment_payload,
+        headers=auth_header(token),
+    )
+    assert create_response.status_code == 400
+    assert create_response.json()["detail"] == (
+        "Assignee is not a member of this organization"
+    )
+
+    update_response = client.put(
+        f"/api/v1/tasks/{unassigned_task.json()['public_id']}",
+        json=assignment_payload,
+        headers=auth_header(token),
+    )
+    assert update_response.status_code == 400
+    assert update_response.json()["detail"] == (
+        "Assignee is not a member of this organization"
+    )
+
+
 def test_task_creation_logs_activity(client, db):
     token = get_token(client)
     organization = create_organization(client, token)

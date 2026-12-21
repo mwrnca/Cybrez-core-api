@@ -11,6 +11,7 @@ class NotificationResponse(BaseModel):
     message: str
     type: str | None = None
     reference_id: str | None = None
+    invitation_accepted: bool | None = None
     is_read: bool
     created_at: datetime
 

@@ -84,6 +84,43 @@ def test_add_member(client):
     assert response.json()["user_id"] == member["public_id"]
 
 
+def test_manager_can_grant_lower_roles_but_not_higher_roles(client):
+    owner_token, _ = get_token_and_owner(client)
+    organization_public_id = create_organization(client, owner_token)
+
+    manager = create_user(client, "manager@example.com", "Manager")
+    admin_target = create_user(client, "admin-target@example.com", "Admin Target")
+    employee_target = create_user(
+        client,
+        "employee-target@example.com",
+        "Employee Target",
+    )
+
+    add_manager = client.post(
+        f"/api/v1/organizations/{organization_public_id}/members",
+        json={"user_id": manager["public_id"], "role": "manager"},
+        headers=auth_header(owner_token),
+    )
+    assert add_manager.status_code == 201
+
+    manager_token = login(client, "manager@example.com")
+    higher_role = client.post(
+        f"/api/v1/organizations/{organization_public_id}/members",
+        json={"user_id": admin_target["public_id"], "role": "admin"},
+        headers=auth_header(manager_token),
+    )
+    assert higher_role.status_code == 400
+    assert higher_role.json()["detail"] == "You cannot grant a role higher than your own"
+
+    lower_role = client.post(
+        f"/api/v1/organizations/{organization_public_id}/members",
+        json={"user_id": employee_target["public_id"], "role": "employee"},
+        headers=auth_header(manager_token),
+    )
+    assert lower_role.status_code == 201
+    assert lower_role.json()["role"] == "employee"
+
+
 def test_add_duplicate_member(client):
 
     token, owner_public_id = get_token_and_owner(client)

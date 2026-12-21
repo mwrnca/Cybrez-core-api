@@ -232,6 +232,17 @@ def test_accept_invitation_rejects_wrong_authenticated_user(client, db):
     assert all(member["user_email"] != "other@example.com" for member in members)
 
     invitee_token = login(client, "invitee@example.com")
+    notifications = client.get(
+        "/api/v1/notifications/",
+        headers=auth_header(invitee_token),
+    )
+    invitation_notification = next(
+        item
+        for item in notifications.json()
+        if item["reference_id"] == invitation["public_id"]
+    )
+    assert invitation_notification["invitation_accepted"] is False
+
     accepted = client.post(
         f"/api/v1/invitations/accept/{token}",
         headers=auth_header(invitee_token),
@@ -239,6 +250,17 @@ def test_accept_invitation_rejects_wrong_authenticated_user(client, db):
 
     assert accepted.status_code == 200
     assert accepted.json()["role"] == "manager"
+
+    notifications = client.get(
+        "/api/v1/notifications/",
+        headers=auth_header(invitee_token),
+    )
+    invitation_notification = next(
+        item
+        for item in notifications.json()
+        if item["reference_id"] == invitation["public_id"]
+    )
+    assert invitation_notification["invitation_accepted"] is True
 
 
 def test_accept_invitation_compares_emails_case_insensitively(client, db):

@@ -12,6 +12,7 @@ class NotificationService:
     @staticmethod
     def _response_data(db: Session, notification: Notification):
         reference_id = notification.reference_id
+        invitation_accepted = None
         if notification.type == "invitation" and reference_id:
             invitation = None
             try:
@@ -34,6 +35,11 @@ class NotificationService:
                 if invitation is not None
                 else None
             )
+            invitation_accepted = (
+                invitation.accepted
+                if invitation is not None
+                else None
+            )
 
         return {
             "public_id": notification.public_id,
@@ -42,6 +48,7 @@ class NotificationService:
             "message": notification.message,
             "type": notification.type,
             "reference_id": reference_id,
+            "invitation_accepted": invitation_accepted,
             "is_read": notification.is_read,
             "created_at": notification.created_at,
         }

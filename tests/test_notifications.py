@@ -1,8 +1,7 @@
 from tests.test_organizations import auth_header, get_token
-from app.services.notification_service import NotificationService
 
 
-def test_notification_flow(client, db):
+def test_notification_flow(client):
     token = get_token(client)
 
     create_response = client.get(
@@ -12,5 +11,3 @@ def test_notification_flow(client, db):
 
     assert create_response.status_code == 200
     assert create_response.json() == []
-
-    user = db.query(type(db)).first() if False else None
