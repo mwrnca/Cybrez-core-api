@@ -6,6 +6,7 @@ from app.core.roles import Roles
 from app.core.role_hierarchy import ROLE_HIERARCHY
 from app.models.membership import Membership
 from app.models.organization import Organization
+from app.models.school_course import SchoolCourse
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
 from app.services.activity_log_service import ActivityLogService
@@ -196,6 +197,19 @@ class MembershipService:
         if membership.role == Roles.OWNER:
             raise ValueError(
                 "The owner cannot be removed"
+            )
+
+        assigned_course = (
+            db.query(SchoolCourse)
+            .filter(
+                SchoolCourse.organization_id == membership.organization_id,
+                SchoolCourse.lecturer_id == membership.user_id,
+            )
+            .first()
+        )
+        if assigned_course is not None:
+            raise ValueError(
+                "Reassign this member's courses before removing them from the organization"
             )
 
         organization = (

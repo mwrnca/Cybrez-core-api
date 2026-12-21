@@ -16,6 +16,7 @@ from app.api.v1.endpoints import (
     directory,
     service_offering,
     conversation,
+    school,
 )
 
 from app.api.v1.endpoints import search
@@ -38,6 +39,7 @@ api_router.include_router(persona.router)
 api_router.include_router(directory.router)
 api_router.include_router(service_offering.router)
 api_router.include_router(conversation.router)
+api_router.include_router(school.router)
 api_router.include_router(search.router)
 api_router.include_router(organization_units_router)
 api_router.include_router(task_workspace_router)

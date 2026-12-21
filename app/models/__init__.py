@@ -14,6 +14,8 @@ from app.models.organization_unit_membership import OrganizationUnitMembership
 from app.models.service_offering import ServiceOffering
 from app.models.conversation import Conversation
 from app.models.direct_message import DirectMessage
+from app.models.school_room import SchoolRoom
+from app.models.school_course import SchoolCourse
 
 
 __all__ = [
@@ -33,4 +35,6 @@ __all__ = [
     "ServiceOffering",
     "Conversation",
     "DirectMessage",
+    "SchoolRoom",
+    "SchoolCourse",
 ]
