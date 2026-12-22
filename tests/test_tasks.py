@@ -271,6 +271,47 @@ def test_task_workspace_returns_task_activity(client):
     assert all("target_id" not in item for item in activity)
 
 
+def test_get_my_tasks_returns_tasks_assigned_to_current_user(client):
+    owner_token = get_token(client)
+    organization = create_organization(client, owner_token)
+    employee, employee_token = create_test_user(
+        client,
+        "employee@example.com",
+        "Employee",
+    )
+    add_organization_member(
+        client,
+        owner_token,
+        organization["public_id"],
+        employee["public_id"],
+        Roles.EMPLOYEE,
+    )
+    project = create_project(client, owner_token, organization["public_id"])
+    owner_response = client.get(
+        "/api/v1/users/me",
+        headers=auth_header(owner_token),
+    )
+    assert owner_response.status_code == 200
+    task = create_review_task(
+        client,
+        owner_token,
+        organization["public_id"],
+        project["public_id"],
+        employee["public_id"],
+        owner_response.json()["public_id"],
+    )
+
+    response = client.get(
+        "/api/v1/tasks/me",
+        headers=auth_header(employee_token),
+    )
+
+    assert response.status_code == 200
+    assert [item["public_id"] for item in response.json()] == [
+        task["public_id"]
+    ]
+
+
 def test_task_workspace_activity_is_isolated_by_task(client):
     token = get_token(client)
     organization = create_organization(client, token)
