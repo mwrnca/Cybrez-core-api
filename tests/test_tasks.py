@@ -312,6 +312,122 @@ def test_get_my_tasks_returns_tasks_assigned_to_current_user(client):
     ]
 
 
+def test_task_permissions_cover_all_five_membership_roles(client):
+    owner_token = get_token(client)
+    organization = create_organization(client, owner_token)
+    role_tokens = {"owner": owner_token}
+    member_ids = {}
+
+    for role in (Roles.ADMIN, Roles.MANAGER, Roles.EMPLOYEE, Roles.VIEWER):
+        member, token = create_test_user(
+            client,
+            f"{role}@example.com",
+            role.title(),
+        )
+        add_organization_member(
+            client,
+            owner_token,
+            organization["public_id"],
+            member["public_id"],
+            role,
+        )
+        role_tokens[role] = token
+        member_ids[role] = member["public_id"]
+
+    project = create_project(client, owner_token, organization["public_id"])
+    tasks_url = f"/api/v1/projects/{project['public_id']}/tasks"
+
+    def create_task(title, assignee_id=None):
+        response = client.post(
+            tasks_url,
+            json={
+                **task_payload(),
+                "title": title,
+                "assignee_id": assignee_id,
+            },
+            headers=auth_header(owner_token),
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    shared_task = create_task("Shared task")
+    employee_task = create_task(
+        "Employee task",
+        member_ids[Roles.EMPLOYEE],
+    )
+    viewer_task = create_task("Viewer task", member_ids[Roles.VIEWER])
+    all_task_ids = {
+        shared_task["public_id"],
+        employee_task["public_id"],
+        viewer_task["public_id"],
+    }
+
+    for role, token in role_tokens.items():
+        response = client.get(tasks_url, headers=auth_header(token))
+        assert response.status_code == 200
+        visible_ids = {task["public_id"] for task in response.json()}
+        expected_ids = (
+            all_task_ids
+            if role in {"owner", Roles.ADMIN, Roles.MANAGER}
+            else {
+                employee_task["public_id"]
+                if role == Roles.EMPLOYEE
+                else viewer_task["public_id"]
+            }
+        )
+        assert visible_ids == expected_ids
+
+    for role, token in role_tokens.items():
+        response = client.post(
+            tasks_url,
+            json={**task_payload(), "title": f"Created by {role}"},
+            headers=auth_header(token),
+        )
+        expected_status = (
+            201
+            if role in {"owner", Roles.ADMIN, Roles.MANAGER}
+            else 403
+        )
+        assert response.status_code == expected_status, response.text
+
+    for role, token in role_tokens.items():
+        response = client.put(
+            f"/api/v1/tasks/{shared_task['public_id']}",
+            json={**task_payload(), "title": f"Updated by {role}"},
+            headers=auth_header(token),
+        )
+        expected_status = (
+            200
+            if role in {"owner", Roles.ADMIN, Roles.MANAGER}
+            else 403
+        )
+        assert response.status_code == expected_status, response.text
+
+    for role, token in role_tokens.items():
+        delete_target = create_task(f"Delete target for {role}")
+        response = client.delete(
+            f"{tasks_url}/{delete_target['public_id']}",
+            headers=auth_header(token),
+        )
+        expected_status = 204 if role in {"owner", Roles.ADMIN} else 403
+        assert response.status_code == expected_status, response.text
+
+    for role, own_task, other_task in (
+        (Roles.EMPLOYEE, employee_task, viewer_task),
+        (Roles.VIEWER, viewer_task, employee_task),
+    ):
+        own_response = client.get(
+            f"/api/v1/tasks/{own_task['public_id']}",
+            headers=auth_header(role_tokens[role]),
+        )
+        other_response = client.get(
+            f"/api/v1/tasks/{other_task['public_id']}",
+            headers=auth_header(role_tokens[role]),
+        )
+        assert own_response.status_code == 200
+        assert other_response.status_code == 404
+
+
 def test_task_workspace_activity_is_isolated_by_task(client):
     token = get_token(client)
     organization = create_organization(client, token)

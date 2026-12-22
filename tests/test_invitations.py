@@ -200,6 +200,18 @@ def test_accept_invitation(client, db):
 
     assert response.status_code == 200
     assert response.json()["accepted"] is True
+    assert response.json()["role"] == "viewer"
+
+    members = client.get(
+        f"/api/v1/organizations/{organization_public_id}/members",
+        headers=auth_header(owner_token),
+    )
+    assert members.status_code == 200
+    assert any(
+        member["user_email"] == "member@example.com"
+        and member["role"] == "viewer"
+        for member in members.json()
+    )
 
 
 def test_accept_invitation_rejects_wrong_authenticated_user(client, db):
