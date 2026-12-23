@@ -30,6 +30,19 @@ class NotificationRepository:
         )
 
     @staticmethod
+    def get_unread_for_user(db: Session, user_id: int, limit: int = 10):
+        return (
+            db.query(Notification)
+            .filter(
+                Notification.user_id == user_id,
+                Notification.is_read.is_(False),
+            )
+            .order_by(Notification.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+
+    @staticmethod
     def mark_as_read(db: Session, notification: Notification):
         notification.is_read = True
         db.commit()

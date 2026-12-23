@@ -79,6 +79,16 @@ class NotificationService:
         ]
 
     @staticmethod
+    def get_unread_for_user(db: Session, user_id: int):
+        return [
+            NotificationService._response_data(db, notification)
+            for notification in NotificationRepository.get_unread_for_user(
+                db,
+                user_id,
+            )
+        ]
+
+    @staticmethod
     def mark_as_read(db: Session, notification: Notification):
         notification = NotificationRepository.mark_as_read(db, notification)
         return NotificationService._response_data(db, notification)
