@@ -36,6 +36,7 @@ from app.schemas.school_assignment import (
     SchoolSubmissionVersionResponse,
 )
 from app.services.file_storage import LocalFileStorage
+from app.services.notification_service import NotificationService
 
 router = APIRouter(
     prefix="/organizations/{organization_public_id}/school",
@@ -265,6 +266,29 @@ def create_assignment(
     db.add(assignment)
     db.commit()
     db.refresh(assignment)
+    enrollments = (
+        db.query(SchoolCourseEnrollment)
+        .filter(SchoolCourseEnrollment.course_id == course.id)
+        .all()
+    )
+    for enrollment in enrollments:
+        student = (
+            db.query(User)
+            .filter(User.public_id == enrollment.student_id)
+            .first()
+        )
+        if student is not None:
+            NotificationService.create(
+                db,
+                student,
+                title=f"New assignment: {assignment.title}",
+                message=(
+                    f"{assignment.title} for {course.name} is due "
+                    f"{assignment.due_at.isoformat()}."
+                ),
+                type="school_assignment",
+                reference_id=str(assignment.public_id),
+            )
     return assignment
 
 
@@ -460,6 +484,14 @@ def submit_assignment(
         .filter(SchoolSubmission.id == submission.id)
         .first()
     )
+    NotificationService.create(
+        db,
+        current_user,
+        title="Assignment submission received",
+        message=f"Your submission for '{assignment.title}' was received.",
+        type="school_submission_receipt",
+        reference_id=str(assignment.public_id),
+    )
     return _submission_response(submission)
 
 
@@ -634,8 +666,26 @@ def update_submission_feedback(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Students cannot grade or provide feedback.",
         )
+    feedback_changed = (
+        submission.feedback != data.feedback
+        or submission.grade != data.grade
+    )
     submission.feedback = data.feedback
     submission.grade = data.grade
     db.commit()
     db.refresh(submission)
+    if feedback_changed and (
+        data.feedback is not None or data.grade is not None
+    ):
+        NotificationService.create(
+            db,
+            submission.student,
+            title="Assignment feedback updated",
+            message=(
+                f"Feedback or a grade was updated for "
+                f"'{submission.assignment.title}'."
+            ),
+            type="school_submission_feedback",
+            reference_id=str(submission.assignment.public_id),
+        )
     return _submission_response(submission)

@@ -38,6 +38,7 @@ from app.schemas.school import (
 from app.schemas.invitation import InvitationCreate
 from app.services.conversation_service import ConversationService
 from app.services.invitation_service import InvitationService
+from app.services.notification_service import NotificationService
 from app.repositories.user_repository import UserRepository
 
 
@@ -270,6 +271,29 @@ def _ensure_schedule_available(
             status_code=status.HTTP_409_CONFLICT,
             detail="This lecturer already has a class during that time.",
         )
+
+
+def _notify_class_change(
+    db: Session,
+    schedule: SchoolSchedule,
+    course: SchoolCourse,
+    message: str,
+    previous_lecturer_id: UUID | None = None,
+) -> None:
+    lecturer_ids = {course.lecturer_id}
+    if previous_lecturer_id is not None:
+        lecturer_ids.add(previous_lecturer_id)
+    for lecturer_id in lecturer_ids:
+        lecturer = db.query(User).filter(User.public_id == lecturer_id).first()
+        if lecturer is not None:
+            NotificationService.create(
+                db,
+                lecturer,
+                title="Class schedule changed",
+                message=message,
+                type="class_change",
+                reference_id=str(schedule.public_id),
+            )
 
 
 @router.get(
@@ -554,6 +578,12 @@ def create_schedule(
     db.add(schedule)
     db.commit()
     db.refresh(schedule)
+    _notify_class_change(
+        db,
+        schedule,
+        course,
+        f"'{course.name}' was added to your timetable.",
+    )
     return schedule
 
 
@@ -586,6 +616,7 @@ def update_schedule(
             detail="Class schedule not found.",
         )
 
+    previous_lecturer_id = schedule.course.lecturer_id
     course = (
         _get_course(db, organization_public_id, data.course_id)
         if data.course_id is not None
@@ -624,6 +655,13 @@ def update_schedule(
     schedule.end_time = end_time
     db.commit()
     db.refresh(schedule)
+    _notify_class_change(
+        db,
+        schedule,
+        course,
+        f"'{course.name}' class schedule was changed.",
+        previous_lecturer_id,
+    )
     return schedule
 
 

@@ -24,6 +24,8 @@ from app.models.school_assignment import (
     SchoolSubmission,
     SchoolSubmissionVersion,
 )
+from app.models.notification_preference import NotificationPreference
+from app.models.notification_delivery_log import NotificationDeliveryLog
 
 
 __all__ = [
@@ -47,8 +49,10 @@ __all__ = [
     "SchoolCourse",
     "SchoolSchedule",
     "SchoolEvent",
+    "SchoolCourseEnrollment",
     "SchoolAssignment",
     "SchoolSubmission",
     "SchoolSubmissionVersion",
-    "SchoolCourseEnrollment",
+    "NotificationPreference",
+    "NotificationDeliveryLog",
 ]

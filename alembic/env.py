@@ -25,6 +25,8 @@ from app.models.school_assignment import (
     SchoolSubmission,
     SchoolSubmissionVersion,
 )
+from app.models.notification_preference import NotificationPreference
+from app.models.notification_delivery_log import NotificationDeliveryLog
 
 config = context.config
 

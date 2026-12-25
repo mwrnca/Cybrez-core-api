@@ -26,6 +26,8 @@ from app.models import (
     Invitation,
     Membership,
     Notification,
+    NotificationDeliveryLog,
+    NotificationPreference,
     Organization,
     OrganizationUnit,
     OrganizationUnitMembership,
@@ -268,13 +270,13 @@ def build_account_manifest() -> list[dict[str, object]]:
             None,
         )
         if index == 1:
-            purpose = "Test owner controls, organization setup, and all school resources."
+            purpose = "Test owner controls, organization setup, school resources, and email stub preferences."
         elif index == 2:
             purpose = "Test admin management, member roles, projects, and school resources."
         elif index == 3:
             purpose = "Test manager task assignment, review, organization units, and read access."
         elif index == 4:
-            purpose = "Test employee task work, comments, and lecturer timetable visibility."
+            purpose = "Test employee task work, My Day reminders, push stub preferences, and lecturer timetable visibility."
         elif index == 5:
             purpose = "Test viewer read-only access and an empty personal timetable."
         elif index == 36:
@@ -353,7 +355,7 @@ def render_seed_data_markdown() -> str:
         "",
         "> **LOCAL DEMO DATA ONLY.** These fictional accounts and shared demo password are for a local development database. Never reuse them in production or with real services.",
         "",
-        "The seed script creates 50 fictional accounts and nine organizations (including an intentionally empty school). It fills shared-core projects, tasks, comments, workspace snapshots, organization units, invitations, notifications, marketplace profiles and services, messages, and activity history, plus school rooms, courses, classes, and events. All account emails use `example.com`.",
+        "The seed script creates 50 fictional accounts and nine organizations (including an intentionally empty school). It fills shared-core projects, tasks, comments, workspace snapshots, organization units, invitations, notifications and preferences, stub email/push delivery logs, marketplace profiles and services, messages, and activity history, plus school rooms, courses, classes, events, and an enrolled student with an assignment submission. All account emails use `example.com`.",
         "",
         "## Run it (PowerShell)",
         "",
@@ -795,10 +797,37 @@ def _ensure_notification(
         .filter(Notification.user_id == user.id, Notification.title == title)
         .first()
     )
-    if existing is not None:
+    notification = existing
+    if notification is None:
+        notification = NotificationService.create(db, user, title, message)
+        if notification is not None:
+            notification.is_read = is_read
+            db.commit()
+    if notification is None:
         return
-    notification = NotificationService.create(db, user, title, message)
-    notification.is_read = is_read
+    preferences = NotificationService.get_preferences(db, user)
+    for channel, enabled in (
+        ("email", preferences["email_enabled"]),
+        ("push", preferences["push_enabled"]),
+    ):
+        if not enabled:
+            continue
+        already_logged = (
+            db.query(NotificationDeliveryLog)
+            .filter(
+                NotificationDeliveryLog.notification_id == notification.id,
+                NotificationDeliveryLog.channel == channel,
+            )
+            .first()
+        )
+        if already_logged is None:
+            db.add(
+                NotificationDeliveryLog(
+                    notification_id=notification.id,
+                    channel=channel,
+                    status="stub_logged",
+                )
+            )
     db.commit()
 
 
@@ -1605,6 +1634,30 @@ def _seed_invitations_and_notifications(
     )
 
 
+def _seed_notification_preferences(
+    db: Session,
+    users: dict[int, User],
+) -> None:
+    examples = (
+        (users[1], {"email_enabled": True}),
+        (users[4], {"push_enabled": True}),
+    )
+    for user, preferences in examples:
+        existing = (
+            db.query(NotificationPreference)
+            .filter(NotificationPreference.user_id == user.id)
+            .first()
+        )
+        if existing is None:
+            db.add(
+                NotificationPreference(
+                    user_id=user.id,
+                    **preferences,
+                )
+            )
+    db.commit()
+
+
 def _seed_marketplace_and_messages(
     db: Session,
     users: dict[int, User],
@@ -1730,6 +1783,7 @@ def seed_database(db: Session) -> None:
     users = _ensure_accounts(db)
     organizations = _ensure_organizations(db, users)
     _seed_organizations_and_members(db, users, organizations)
+    _seed_notification_preferences(db, users)
     academic_unit = _seed_units(db, users, organizations)
     _seed_school(db, users, organizations, academic_unit)
     tasks = _seed_projects_and_tasks(db, users, organizations, academic_unit)

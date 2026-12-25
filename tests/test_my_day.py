@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from app.models.notification import Notification
 from app.models.user import User
@@ -129,7 +130,11 @@ def test_my_day_shows_assigned_due_tasks_classes_and_unread_notifications(client
     )
     assert schedule_response.status_code == 201, schedule_response.text
 
-    db_user = db.query(User).filter(User.public_id == user["public_id"]).one()
+    db_user = (
+        db.query(User)
+        .filter(User.public_id == UUID(user["public_id"]))
+        .one()
+    )
     db.add(
         Notification(
             user_id=db_user.id,
@@ -159,9 +164,14 @@ def test_my_day_shows_assigned_due_tasks_classes_and_unread_notifications(client
     assert [item["course_name"] for item in data["classes_today"]] == [
         "Mathematics"
     ]
-    assert [item["title"] for item in data["unread_notifications"]] == [
-        "New notice"
-    ]
+    notification_types = {
+        item["type"] for item in data["unread_notifications"]
+    }
+    assert {"class_change", None}.issubset(notification_types)
+    assert any(
+        item["title"] == "New notice"
+        for item in data["unread_notifications"]
+    )
 
 
 def test_my_day_does_not_expose_another_organizations_data(client):

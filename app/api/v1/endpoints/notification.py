@@ -8,12 +8,37 @@ from app.database.session import get_db
 from app.models.user import User
 from app.repositories.notification_repository import NotificationRepository
 from app.schemas.notification import NotificationResponse
+from app.schemas.notification_preference import (
+    NotificationPreferences,
+    NotificationPreferencesUpdate,
+)
 from app.services.notification_service import NotificationService
 
 router = APIRouter(
     prefix="/notifications",
     tags=["Notifications"],
 )
+
+
+@router.get("/preferences", response_model=NotificationPreferences)
+def get_notification_preferences(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return NotificationService.get_preferences(db, current_user)
+
+
+@router.patch("/preferences", response_model=NotificationPreferences)
+def update_notification_preferences(
+    data: NotificationPreferencesUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return NotificationService.update_preferences(
+        db,
+        current_user,
+        data.model_dump(exclude_unset=True),
+    )
 
 
 @router.get("/", response_model=list[NotificationResponse])
