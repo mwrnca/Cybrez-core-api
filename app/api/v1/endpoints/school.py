@@ -32,13 +32,74 @@ from app.schemas.school import (
     SchoolScheduleCreate,
     SchoolScheduleResponse,
     SchoolScheduleUpdate,
+    SchoolStudentDirectInviteCreate,
+    SchoolStudentDirectInviteResponse,
 )
+from app.schemas.invitation import InvitationCreate
+from app.services.conversation_service import ConversationService
+from app.services.invitation_service import InvitationService
+from app.repositories.user_repository import UserRepository
 
 
 router = APIRouter(
     prefix="/organizations/{organization_public_id}/school",
     tags=["School"],
 )
+
+
+@router.post(
+    "/invitations/direct-message",
+    response_model=SchoolStudentDirectInviteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def invite_student_by_direct_message(
+    organization_public_id: UUID,
+    data: SchoolStudentDirectInviteCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization, membership = _require_school_membership(
+        db,
+        organization_public_id,
+        current_user,
+    )
+    if membership.role not in {Roles.OWNER, Roles.ADMIN, Roles.EMPLOYEE}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only school admins and lecturers can invite students.",
+        )
+    invitee = UserRepository.get_by_email(db, str(data.email))
+    if invitee is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No CYBREZ account found for that email.",
+        )
+    try:
+        invitation = InvitationService.create_invitation(
+            db,
+            organization,
+            InvitationCreate(email=data.email, role=Roles.STUDENT),
+        )
+        invitation_link = InvitationService.get_invitation_link(invitation)
+        conversation = ConversationService.start_direct_message(
+            db,
+            current_user,
+            invitee,
+            (
+                f"You've been invited to join {organization.name} as a student. "
+                f"Accept the invitation: {invitation_link}"
+            ),
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+    return {
+        "invitation_id": invitation.public_id,
+        "acceptance_url": invitation_link,
+        "conversation_id": conversation["public_id"],
+    }
 
 
 def _require_school_membership(

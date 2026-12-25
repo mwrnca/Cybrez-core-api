@@ -182,6 +182,110 @@ def test_courses_require_a_school_member_as_lecturer(client):
     assert blocked_removal.status_code == 400
 
 
+def test_school_admin_can_invite_a_student_by_direct_message(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    student = register_user(client, "student@example.com", "Student")
+    outsider = register_user(client, "outsider@example.com", "Outsider")
+
+    invite = client.post(
+        f"/api/v1/organizations/{organization_id}/school/invitations/direct-message",
+        json={"email": student["email"]},
+        headers=auth_header(owner_token),
+    )
+    assert invite.status_code == 201, invite.text
+    result = invite.json()
+    assert result["acceptance_url"].startswith("http")
+
+    student_token = login(client, student["email"])
+    conversation_url = (
+        f"/api/v1/messages/conversations/{result['conversation_id']}/messages"
+    )
+    messages = client.get(
+        conversation_url,
+        headers=auth_header(student_token),
+    )
+    assert messages.status_code == 200
+    assert "Accept the invitation:" in messages.json()[0]["body"]
+    conversations = client.get(
+        "/api/v1/messages/conversations",
+        headers=auth_header(student_token),
+    )
+    assert conversations.status_code == 200
+    direct_conversation = conversations.json()[0]
+    assert direct_conversation["service_offering_id"] is None
+    assert direct_conversation["service_title"] == "Direct message"
+
+    invitation_token = result["acceptance_url"].rsplit("/", 1)[-1]
+    accepted = client.post(
+        f"/api/v1/invitations/accept/{invitation_token}",
+        headers=auth_header(student_token),
+    )
+    assert accepted.status_code == 200, accepted.text
+    member_list = client.get(
+        f"/api/v1/organizations/{organization_id}/members",
+        headers=auth_header(student_token),
+    )
+    assert member_list.status_code == 200
+    assert any(member["role"] == "student" for member in member_list.json())
+
+    outsider_token = login(client, outsider["email"])
+    denied = client.get(
+        conversation_url,
+        headers=auth_header(outsider_token),
+    )
+    assert denied.status_code == 404
+
+
+def test_school_student_link_invitation_can_be_created_before_account(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+
+    invite = client.post(
+        f"/api/v1/invitations/{organization_id}/invite",
+        json={"email": "new.student@example.com", "role": "student"},
+        headers=auth_header(owner_token),
+    )
+    assert invite.status_code == 200, invite.text
+    invitation_link = client.get(
+        f"/api/v1/invitations/{invite.json()['public_id']}/link",
+        headers=auth_header(owner_token),
+    )
+    assert invitation_link.status_code == 200
+
+    student = register_user(client, "new.student@example.com", "New Student")
+    student_token = login(client, student["email"])
+    token = invitation_link.json()["acceptance_url"].rsplit("/", 1)[-1]
+    accepted = client.post(
+        f"/api/v1/invitations/accept/{token}",
+        headers=auth_header(student_token),
+    )
+    assert accepted.status_code == 200, accepted.text
+
+
+def test_school_student_cannot_invite_other_students_by_direct_message(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    student = register_user(client, "student@example.com", "Student")
+    added_student = client.post(
+        f"/api/v1/organizations/{organization_id}/members",
+        json={"user_id": student["public_id"], "role": "student"},
+        headers=auth_header(owner_token),
+    )
+    assert added_student.status_code == 201
+    student_token = login(client, student["email"])
+
+    denied = client.post(
+        f"/api/v1/organizations/{organization_id}/school/invitations/direct-message",
+        json={"email": "someone@example.com"},
+        headers=auth_header(student_token),
+    )
+    assert denied.status_code == 403
+
+
 def test_schedules_block_room_and_lecturer_clashes(client):
     owner = register_user(client, "owner@example.com", "Owner")
     owner_token = login(client, owner["email"])

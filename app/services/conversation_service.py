@@ -20,11 +20,13 @@ class ConversationService:
             else conversation.requester_user_id
         )
         other_user = db.query(User).filter(User.public_id == other_id).first()
-        offering = (
-            db.query(ServiceOffering)
-            .filter(ServiceOffering.id == conversation.service_offering_id)
-            .first()
-        )
+        offering = None
+        if conversation.service_offering_id is not None:
+            offering = (
+                db.query(ServiceOffering)
+                .filter(ServiceOffering.id == conversation.service_offering_id)
+                .first()
+            )
         last_message = (
             db.query(DirectMessage)
             .filter(DirectMessage.conversation_id == conversation.id)
@@ -33,8 +35,8 @@ class ConversationService:
         )
         return {
             "public_id": conversation.public_id,
-            "service_offering_id": offering.public_id,
-            "service_title": offering.title,
+            "service_offering_id": offering.public_id if offering else None,
+            "service_title": offering.title if offering else "Direct message",
             "other_user_id": other_user.public_id,
             "other_user_name": other_user.full_name,
             "last_message": last_message.body,
@@ -148,3 +150,58 @@ class ConversationService:
         db.commit()
         db.refresh(message)
         return ConversationService._message_response(db, message)
+
+    @staticmethod
+    def start_direct_message(
+        db: Session,
+        sender: User,
+        recipient: User,
+        body: str,
+    ) -> dict:
+        if sender.public_id == recipient.public_id:
+            raise ValueError("You cannot send a direct message to yourself")
+        if not body.strip():
+            raise ValueError("Message cannot be empty")
+
+        conversation = (
+            db.query(Conversation)
+            .filter(
+                Conversation.service_offering_id.is_(None),
+                (
+                    (
+                        Conversation.requester_user_id == sender.public_id
+                    )
+                    & (
+                        Conversation.provider_user_id == recipient.public_id
+                    )
+                )
+                | (
+                    (
+                        Conversation.requester_user_id == recipient.public_id
+                    )
+                    & (
+                        Conversation.provider_user_id == sender.public_id
+                    )
+                ),
+            )
+            .first()
+        )
+        if conversation is None:
+            conversation = Conversation(
+                service_offering_id=None,
+                requester_user_id=sender.public_id,
+                provider_user_id=recipient.public_id,
+            )
+            db.add(conversation)
+            db.flush()
+
+        message = DirectMessage(
+            conversation_id=conversation.id,
+            sender_user_id=sender.public_id,
+            body=body.strip(),
+        )
+        conversation.updated_at = datetime.now(timezone.utc)
+        db.add(message)
+        db.commit()
+        db.refresh(conversation)
+        return ConversationService._summary(db, conversation, sender)

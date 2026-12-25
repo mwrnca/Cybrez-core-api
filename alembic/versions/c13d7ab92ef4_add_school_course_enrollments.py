@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision: str = "c13d7ab92ef4"
-down_revision: Union[str, None] = "b7e91f3a2c6d"
+down_revision: Union[str, None] = "f70c1a8b2d64"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

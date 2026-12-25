@@ -21,8 +21,8 @@ class Conversation(Base):
     public_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), default=uuid.uuid4, unique=True, nullable=False, index=True
     )
-    service_offering_id: Mapped[int] = mapped_column(
-        ForeignKey("service_offerings.id", ondelete="CASCADE"), nullable=False, index=True
+    service_offering_id: Mapped[int | None] = mapped_column(
+        ForeignKey("service_offerings.id", ondelete="CASCADE"), nullable=True, index=True
     )
     requester_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.public_id", ondelete="CASCADE"), nullable=False

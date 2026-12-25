@@ -23,7 +23,7 @@ class DirectMessageResponse(BaseModel):
 
 class ConversationResponse(BaseModel):
     public_id: UUID
-    service_offering_id: UUID
+    service_offering_id: UUID | None
     service_title: str
     other_user_id: UUID
     other_user_name: str

@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class SchoolRoomCreate(BaseModel):
@@ -55,6 +55,16 @@ class SchoolCourseEnrollmentResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SchoolStudentDirectInviteCreate(BaseModel):
+    email: EmailStr
+
+
+class SchoolStudentDirectInviteResponse(BaseModel):
+    invitation_id: UUID
+    acceptance_url: str
+    conversation_id: UUID
 
 
 class SchoolScheduleFields(BaseModel):

@@ -55,24 +55,28 @@ class InvitationService:
             data.email,
         )
 
-        if invitee is None:
+        if invitee is None and not (
+            organization.organization_type == "school"
+            and data.role == Roles.STUDENT
+        ):
             raise ValueError(
                 "No CYBREZ account found for that email. "
                 "They'll need to register first before you can invite them."
             )
 
-        existing_membership = (
-            MembershipRepository.get_by_user_and_organization(
-                db,
-                invitee.public_id,
-                organization.public_id,
+        if invitee is not None:
+            existing_membership = (
+                MembershipRepository.get_by_user_and_organization(
+                    db,
+                    invitee.public_id,
+                    organization.public_id,
+                )
             )
-        )
 
-        if existing_membership is not None:
-            raise ValueError(
-                "This person is already a member of the organization."
-            )
+            if existing_membership is not None:
+                raise ValueError(
+                    "This person is already a member of the organization."
+                )
 
         invitation = Invitation(
             organization_id=organization.public_id,
@@ -90,17 +94,18 @@ class InvitationService:
             invitation,
         )
 
-        NotificationService.create(
-            db,
-            invitee,
-            title="Workspace invitation",
-            message=(
-                f"You've been invited to join "
-                f"'{organization.name}' as {data.role}."
-            ),
-            type="invitation",
-            reference_id=str(invitation.public_id),
-        )
+        if invitee is not None:
+            NotificationService.create(
+                db,
+                invitee,
+                title="Workspace invitation",
+                message=(
+                    f"You've been invited to join "
+                    f"'{organization.name}' as {data.role}."
+                ),
+                type="invitation",
+                reference_id=str(invitation.public_id),
+            )
 
         return invitation
 
