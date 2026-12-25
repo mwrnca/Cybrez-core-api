@@ -44,6 +44,19 @@ class SchoolCourseResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class SchoolCourseEnrollmentCreate(BaseModel):
+    student_id: UUID
+
+
+class SchoolCourseEnrollmentResponse(BaseModel):
+    public_id: UUID
+    course_id: UUID = Field(validation_alias="course_public_id")
+    student_id: UUID
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class SchoolScheduleFields(BaseModel):
     course_id: UUID
     room_id: UUID

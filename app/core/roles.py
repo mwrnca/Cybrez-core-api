@@ -4,3 +4,4 @@ class Roles:
     MANAGER = "manager"
     EMPLOYEE = "employee"
     VIEWER = "viewer"
+    STUDENT = "student"

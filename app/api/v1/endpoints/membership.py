@@ -107,12 +107,20 @@ def list_members(
             detail="Organization not found",
         )
 
-    require_role(
+    current_membership = MembershipRepository.get_by_user_and_organization(
         db,
+        current_user.public_id,
         organization.public_id,
-        current_user,
-        Roles.VIEWER,
     )
+    if current_membership is None:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this organization.",
+        )
+    if current_membership.role == Roles.STUDENT:
+        return [current_membership]
+
+    require_role(db, organization.public_id, current_user, Roles.VIEWER)
 
     return MembershipService.get_members(
         db,

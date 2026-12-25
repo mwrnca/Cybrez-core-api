@@ -1,5 +1,5 @@
 from uuid import UUID
-from datetime import time
+from datetime import date, time
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
@@ -10,6 +10,7 @@ from app.database.session import get_db
 from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.school_course import SchoolCourse
+from app.models.school_course_enrollment import SchoolCourseEnrollment
 from app.models.school_event import SchoolEvent
 from app.models.school_room import SchoolRoom
 from app.models.school_schedule import SchoolSchedule
@@ -18,6 +19,8 @@ from app.repositories.membership_repository import MembershipRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.schemas.school import (
     SchoolCourseCreate,
+    SchoolCourseEnrollmentCreate,
+    SchoolCourseEnrollmentResponse,
     SchoolCourseResponse,
     SchoolCourseUpdate,
     SchoolEventCreate,
@@ -119,15 +122,31 @@ def _require_lecturer_membership(
     organization_id: UUID,
     lecturer_id: UUID,
 ) -> None:
-    if MembershipRepository.get_by_user_and_organization(
+    membership = MembershipRepository.get_by_user_and_organization(
         db,
         lecturer_id,
         organization_id,
-    ) is None:
+    )
+    if membership is None or membership.role == Roles.STUDENT:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The lecturer must be a member of this school.",
         )
+
+
+def _require_course_staff(
+    course: SchoolCourse,
+    membership: Membership,
+    user: User,
+) -> None:
+    if membership.role in {Roles.OWNER, Roles.ADMIN}:
+        return
+    if course.lecturer_id == user.public_id:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Only this course's lecturer or a school admin can manage enrollment.",
+    )
 
 
 def _lock_school_organization(
@@ -262,15 +281,67 @@ def list_courses(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _require_school_membership(
+    organization, membership = _require_school_membership(
         db, organization_public_id, current_user
     )
-    return (
-        db.query(SchoolCourse)
-        .filter(SchoolCourse.organization_id == organization.public_id)
-        .order_by(SchoolCourse.name.asc())
-        .all()
+    courses = db.query(SchoolCourse).filter(
+        SchoolCourse.organization_id == organization.public_id
     )
+    if membership.role == Roles.STUDENT:
+        courses = courses.filter(
+            SchoolCourse.enrollments.any(
+                SchoolCourseEnrollment.student_id == current_user.public_id
+            )
+        )
+    return courses.order_by(SchoolCourse.name.asc()).all()
+
+
+@router.post(
+    "/courses/{course_public_id}/students",
+    response_model=SchoolCourseEnrollmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def enroll_student(
+    organization_public_id: UUID,
+    course_public_id: UUID,
+    data: SchoolCourseEnrollmentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _, manager_membership = _require_school_membership(
+        db, organization_public_id, current_user
+    )
+    course = _get_course(db, organization_public_id, course_public_id)
+    _require_course_staff(course, manager_membership, current_user)
+    student_membership = MembershipRepository.get_by_user_and_organization(
+        db, data.student_id, organization_public_id
+    )
+    if student_membership is None or student_membership.role != Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The enrolled user must have the student role in this school.",
+        )
+    existing = (
+        db.query(SchoolCourseEnrollment)
+        .filter(
+            SchoolCourseEnrollment.course_id == course.id,
+            SchoolCourseEnrollment.student_id == data.student_id,
+        )
+        .first()
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The student is already enrolled in this course.",
+        )
+    enrollment = SchoolCourseEnrollment(
+        course_id=course.id,
+        student_id=data.student_id,
+    )
+    db.add(enrollment)
+    db.commit()
+    db.refresh(enrollment)
+    return enrollment
 
 
 @router.post(
@@ -365,7 +436,15 @@ def list_schedules(
         )
         .filter(SchoolSchedule.organization_id == organization.public_id)
     )
-    if membership.role not in {Roles.OWNER, Roles.ADMIN}:
+    if membership.role == Roles.STUDENT:
+        schedules = schedules.filter(
+            SchoolSchedule.course.has(
+                SchoolCourse.enrollments.any(
+                    SchoolCourseEnrollment.student_id == current_user.public_id
+                )
+            )
+        )
+    elif membership.role not in {Roles.OWNER, Roles.ADMIN}:
         schedules = schedules.filter(
             SchoolSchedule.course.has(
                 SchoolCourse.lecturer_id == current_user.public_id
@@ -496,15 +575,15 @@ def list_events(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _require_school_membership(
+    organization, membership = _require_school_membership(
         db, organization_public_id, current_user
     )
-    return (
-        db.query(SchoolEvent)
-        .filter(SchoolEvent.organization_id == organization.public_id)
-        .order_by(SchoolEvent.event_date, SchoolEvent.event_time)
-        .all()
+    events = db.query(SchoolEvent).filter(
+        SchoolEvent.organization_id == organization.public_id
     )
+    if membership.role == Roles.STUDENT:
+        events = events.filter(SchoolEvent.event_date >= date.today())
+    return events.order_by(SchoolEvent.event_date, SchoolEvent.event_time).all()
 
 
 @router.post(

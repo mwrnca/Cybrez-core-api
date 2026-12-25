@@ -39,6 +39,13 @@ class MembershipService:
             Roles.MANAGER,
             Roles.ADMIN,
         }
+        organization = (
+            db.query(Organization)
+            .filter(Organization.public_id == organization_id)
+            .first()
+        )
+        if organization is not None and organization.organization_type == "school":
+            valid_roles.add(Roles.STUDENT)
 
         if role not in valid_roles:
             raise ValueError(
@@ -52,14 +59,6 @@ class MembershipService:
             raise ValueError(
                 "You cannot grant a role higher than your own"
             )
-
-        organization = (
-            db.query(Organization)
-            .filter(
-                Organization.public_id == organization_id,
-            )
-            .first()
-        )
 
         if organization is None:
             raise ValueError(
@@ -127,6 +126,13 @@ class MembershipService:
             Roles.MANAGER,
             Roles.ADMIN,
         }
+        organization = (
+            db.query(Organization)
+            .filter(Organization.public_id == membership.organization_id)
+            .first()
+        )
+        if organization is not None and organization.organization_type == "school":
+            valid_roles.add(Roles.STUDENT)
 
         if role not in valid_roles:
             raise ValueError(

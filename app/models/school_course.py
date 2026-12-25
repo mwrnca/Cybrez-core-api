@@ -44,6 +44,11 @@ class SchoolCourse(Base):
     )
 
     lecturer: Mapped[User] = relationship(foreign_keys=[lecturer_id])
+    enrollments = relationship(
+        "SchoolCourseEnrollment",
+        back_populates="course",
+        cascade="all, delete-orphan",
+    )
 
     @property
     def lecturer_name(self) -> str:

@@ -41,6 +41,8 @@ class InvitationService:
             Roles.MANAGER,
             Roles.ADMIN,
         }
+        if organization.organization_type == "school":
+            valid_roles.add(Roles.STUDENT)
 
         if data.role not in valid_roles:
             raise ValueError(
@@ -129,9 +131,10 @@ class InvitationService:
                 "Invitation already accepted"
             )
 
-        if invitation.expires_at < datetime.now(
-            timezone.utc
-        ):
+        expires_at = invitation.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at < datetime.now(timezone.utc):
             raise ValueError(
                 "Invitation has expired"
             )

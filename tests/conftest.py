@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -8,11 +10,17 @@ from app.database.base import Base
 from app.database.session import get_db
 from app.config.settings import settings
 
-TEST_DATABASE_URL = (
-    "postgresql+psycopg://postgres:p47uk3p47uk3@localhost:5432/cybrez_test"
+TEST_DATABASE_URL = os.getenv(
+    "TEST_DATABASE_URL",
+    "postgresql+psycopg://postgres:p47uk3p47uk3@localhost:5432/cybrez_test",
 )
 
-engine = create_engine(TEST_DATABASE_URL)
+engine_options = (
+    {"connect_args": {"check_same_thread": False}}
+    if TEST_DATABASE_URL.startswith("sqlite")
+    else {}
+)
+engine = create_engine(TEST_DATABASE_URL, **engine_options)
 
 TestingSessionLocal = sessionmaker(
     autocommit=False,

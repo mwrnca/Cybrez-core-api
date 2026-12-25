@@ -54,10 +54,18 @@ def invite_user(
             detail="Organization not found",
         )
 
-    require_owner(
-        organization,
-        current_user,
-    )
+    if organization.organization_type == "school" and data.role == Roles.STUDENT:
+        require_role(
+            db,
+            organization.public_id,
+            current_user,
+            Roles.EMPLOYEE,
+        )
+    else:
+        require_owner(
+            organization,
+            current_user,
+        )
 
     try:
         return InvitationService.create_invitation(
@@ -130,12 +138,27 @@ def get_invitation_link(
         )
 
     if current_user.email.strip().casefold() != invitation.email.strip().casefold():
-        require_role(
-            db,
-            invitation.organization_id,
-            current_user,
-            Roles.ADMIN,
+        organization = OrganizationRepository.get_by_public_id(
+            db, invitation.organization_id
         )
+        if (
+            organization is not None
+            and organization.organization_type == "school"
+            and invitation.role == Roles.STUDENT
+        ):
+            require_role(
+                db,
+                invitation.organization_id,
+                current_user,
+                Roles.EMPLOYEE,
+            )
+        else:
+            require_role(
+                db,
+                invitation.organization_id,
+                current_user,
+                Roles.ADMIN,
+            )
 
     return InvitationLinkResponse(
         acceptance_url=InvitationService.get_invitation_link(invitation),

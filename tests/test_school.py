@@ -391,6 +391,153 @@ def test_lecturers_only_receive_their_own_schedules(client):
     assert lecturer_list.json()[0]["course_name"] == "Lecturer Course"
 
 
+def test_students_only_see_enrolled_courses_and_schedules(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    student = register_user(client, "student@example.com", "Student")
+    added_student = client.post(
+        f"/api/v1/organizations/{organization_id}/members",
+        json={"user_id": student["public_id"], "role": "student"},
+        headers=auth_header(owner_token),
+    )
+    assert added_student.status_code == 201
+    student_token = login(client, student["email"])
+
+    rooms = [
+        create_room(client, owner_token, organization_id, "Room 1"),
+        create_room(client, owner_token, organization_id, "Room 2"),
+    ]
+    courses = [
+        create_course(client, owner_token, organization_id, "Enrolled Course", owner["public_id"]),
+        create_course(client, owner_token, organization_id, "Other Course", owner["public_id"]),
+    ]
+    schedules_url = f"/api/v1/organizations/{organization_id}/school/schedules"
+    for weekday, (course, room) in enumerate(zip(courses, rooms)):
+        scheduled = client.post(
+            schedules_url,
+            json={
+                "course_id": course["public_id"],
+                "room_id": room["public_id"],
+                "weekday": weekday,
+                "start_time": "09:00",
+                "end_time": "10:00",
+            },
+            headers=auth_header(owner_token),
+        )
+        assert scheduled.status_code == 201, scheduled.text
+
+    enrollment_url = (
+        f"/api/v1/organizations/{organization_id}/school/courses/"
+        f"{courses[0]['public_id']}/students"
+    )
+    enrolled = client.post(
+        enrollment_url,
+        json={"student_id": student["public_id"]},
+        headers=auth_header(owner_token),
+    )
+    assert enrolled.status_code == 201, enrolled.text
+    assert enrolled.json()["course_id"] == courses[0]["public_id"]
+
+    course_list = client.get(
+        f"/api/v1/organizations/{organization_id}/school/courses",
+        headers=auth_header(student_token),
+    )
+    assert course_list.status_code == 200
+    assert [course["name"] for course in course_list.json()] == ["Enrolled Course"]
+    member_list = client.get(
+        f"/api/v1/organizations/{organization_id}/members",
+        headers=auth_header(student_token),
+    )
+    assert member_list.status_code == 200
+    assert [member["user_id"] for member in member_list.json()] == [
+        student["public_id"]
+    ]
+
+    schedule_list = client.get(
+        schedules_url,
+        headers=auth_header(student_token),
+    )
+    assert schedule_list.status_code == 200
+    assert [item["course_name"] for item in schedule_list.json()] == [
+        "Enrolled Course"
+    ]
+
+    duplicate = client.post(
+        enrollment_url,
+        json={"student_id": student["public_id"]},
+        headers=auth_header(owner_token),
+    )
+    assert duplicate.status_code == 409
+
+
+def test_students_cannot_manage_school_resources_or_enroll_others(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    student = register_user(client, "student@example.com", "Student")
+    added_student = client.post(
+        f"/api/v1/organizations/{organization_id}/members",
+        json={"user_id": student["public_id"], "role": "student"},
+        headers=auth_header(owner_token),
+    )
+    assert added_student.status_code == 201
+    student_token = login(client, student["email"])
+
+    denied_room = client.post(
+        f"/api/v1/organizations/{organization_id}/school/rooms",
+        json={"name": "Unauthorized"},
+        headers=auth_header(student_token),
+    )
+    assert denied_room.status_code == 403
+
+    course = create_course(
+        client, owner_token, organization_id, "Course", owner["public_id"]
+    )
+    denied_enrollment = client.post(
+        f"/api/v1/organizations/{organization_id}/school/courses/"
+        f"{course['public_id']}/students",
+        json={"student_id": student["public_id"]},
+        headers=auth_header(student_token),
+    )
+    assert denied_enrollment.status_code == 403
+
+
+def test_school_lecturer_can_invite_student_and_share_acceptance_link(client):
+    owner = register_user(client, "owner@example.com", "Owner")
+    owner_token = login(client, owner["email"])
+    organization_id = create_school(client, owner_token)
+    lecturer = register_user(client, "lecturer@example.com", "Lecturer")
+    added_lecturer = client.post(
+        f"/api/v1/organizations/{organization_id}/members",
+        json={"user_id": lecturer["public_id"], "role": "employee"},
+        headers=auth_header(owner_token),
+    )
+    assert added_lecturer.status_code == 201
+    lecturer_token = login(client, lecturer["email"])
+    student = register_user(client, "student@example.com", "Student")
+
+    invitation = client.post(
+        f"/api/v1/invitations/{organization_id}/invite",
+        json={"email": student["email"], "role": "student"},
+        headers=auth_header(lecturer_token),
+    )
+    assert invitation.status_code == 200, invitation.text
+    link = client.get(
+        f"/api/v1/invitations/{invitation.json()['public_id']}/link",
+        headers=auth_header(lecturer_token),
+    )
+    assert link.status_code == 200, link.text
+    token = link.json()["acceptance_url"].rsplit("/", 1)[-1]
+
+    accepted = client.post(
+        f"/api/v1/invitations/accept/{token}",
+        headers=auth_header(login(client, student["email"])),
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["role"] == "student"
+
+
 def test_school_events_can_be_managed_by_admins_and_read_by_members(client):
     owner = register_user(client, "owner@example.com", "Owner")
     owner_token = login(client, owner["email"])

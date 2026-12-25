@@ -10,3 +10,13 @@
 - The seed data includes an overdue task and a task due on the seed date, plus a
   class scheduled for the seed script's local weekday. Existing seeded rows are
   never deleted or reset.
+- Schools now support the non-managing `student` role, course enrollments,
+  student invitations, and student-only course, schedule, and upcoming-event
+  views. Lecturers can invite students and enroll them in courses they teach.
+- Enrollment was tested on a throwaway SQLite database. Set
+  `TEST_DATABASE_URL` to a throwaway SQLite URL to run the school tests if the
+  local PostgreSQL test service is unavailable. The regular backend test
+  configuration still defaults to PostgreSQL.
+- Student invitations currently create a shareable acceptance link for an
+  existing CYBREZ account. Invitations through the direct-message feature and
+  invites for people without an account are not implemented yet.
