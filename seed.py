@@ -33,9 +33,13 @@ from app.models import (
     Project,
     RefreshSession,
     SchoolCourse,
+    SchoolCourseEnrollment,
+    SchoolAssignment,
     SchoolEvent,
     SchoolRoom,
     SchoolSchedule,
+    SchoolSubmission,
+    SchoolSubmissionVersion,
     ServiceOffering,
     Task,
     User,
@@ -62,6 +66,7 @@ from app.services.activity_log_service import ActivityLogService
 from app.services.auth_service import AuthService
 from app.services.comment_service import CommentService
 from app.services.conversation_service import ConversationService
+from app.services.file_storage import LocalFileStorage
 from app.services.invitation_service import InvitationService
 from app.services.membership_service import MembershipService
 from app.services.notification_service import NotificationService
@@ -116,7 +121,7 @@ ORGANIZATION_SPECS = (
         "name": "CYBREZ Demo School Nairobi",
         "type": OrganizationType.SCHOOL.value,
         "owner": 1,
-        "members": tuple(range(2, 36)),
+        "members": tuple(range(2, 37)),
         "description": "A fictional Nairobi school workspace for timetable and shared-core testing.",
         "directory_visible": True,
     },
@@ -200,6 +205,7 @@ _MAIN_SCHOOL_ROLES = {
     3: Roles.MANAGER,
     4: Roles.EMPLOYEE,
     5: Roles.VIEWER,
+    36: Roles.STUDENT,
 }
 
 _DEMO_INVITATIONS = {
@@ -271,6 +277,8 @@ def build_account_manifest() -> list[dict[str, object]]:
             purpose = "Test employee task work, comments, and lecturer timetable visibility."
         elif index == 5:
             purpose = "Test viewer read-only access and an empty personal timetable."
+        elif index == 36:
+            purpose = "Test student courses, timetable, and private assignment submissions."
         elif index == 48:
             purpose = "Test an accepted invitation and the resulting school membership."
         elif index == 49:
@@ -927,6 +935,121 @@ def _ensure_school_event(
     return event
 
 
+def _ensure_school_course_enrollment(
+    db: Session,
+    course: SchoolCourse,
+    student: User,
+) -> SchoolCourseEnrollment:
+    if student.public_id == course.lecturer_id:
+        raise RuntimeError("The demo student cannot be the course lecturer.")
+    membership = (
+        db.query(Membership)
+        .filter(
+            Membership.organization_id == course.organization_id,
+            Membership.user_id == student.public_id,
+        )
+        .first()
+    )
+    if membership is None or membership.role != Roles.STUDENT:
+        raise RuntimeError(
+            f"Seed student {student.email} must have the student role in the school."
+        )
+    enrollment = (
+        db.query(SchoolCourseEnrollment)
+        .filter(
+            SchoolCourseEnrollment.course_id == course.id,
+            SchoolCourseEnrollment.student_id == student.public_id,
+        )
+        .first()
+    )
+    if enrollment is not None:
+        return enrollment
+    enrollment = SchoolCourseEnrollment(
+        course_id=course.id,
+        student_id=student.public_id,
+    )
+    db.add(enrollment)
+    db.flush()
+    return enrollment
+
+
+def _ensure_school_assignment(
+    db: Session,
+    organization: Organization,
+    course: SchoolCourse,
+    lecturer: User,
+) -> SchoolAssignment:
+    assignment = (
+        db.query(SchoolAssignment)
+        .filter(
+            SchoolAssignment.organization_id == organization.public_id,
+            SchoolAssignment.course_id == course.id,
+            SchoolAssignment.title == "Demo: Environmental Science Lab Report",
+        )
+        .first()
+    )
+    if assignment is not None:
+        return assignment
+    assignment = SchoolAssignment(
+        organization_id=organization.public_id,
+        course_id=course.id,
+        created_by=lecturer.public_id,
+        title="Demo: Environmental Science Lab Report",
+        instructions="Summarize the fictional field observations and your conclusion.",
+        due_at=datetime.now(timezone.utc) + timedelta(days=7),
+        allowed_file_types=[".txt"],
+        max_file_size_bytes=1024 * 1024,
+    )
+    db.add(assignment)
+    db.flush()
+    return assignment
+
+
+def _ensure_school_submission(
+    db: Session,
+    assignment: SchoolAssignment,
+    student: User,
+) -> SchoolSubmission:
+    submission = (
+        db.query(SchoolSubmission)
+        .filter(
+            SchoolSubmission.assignment_id == assignment.id,
+            SchoolSubmission.student_id == student.public_id,
+        )
+        .first()
+    )
+    if submission is not None and submission.versions:
+        return submission
+    if submission is None:
+        submission = SchoolSubmission(
+            assignment_id=assignment.id,
+            student_id=student.public_id,
+            submitted_at=datetime.now(timezone.utc),
+        )
+        db.add(submission)
+        db.flush()
+
+    upload_dir = Path(__file__).resolve().parent / settings.SCHOOL_UPLOAD_DIR
+    storage_key = LocalFileStorage(upload_dir).save(
+        b"Demo student submission: fictional field observations and conclusions.",
+        ".txt",
+    )
+    db.add(
+        SchoolSubmissionVersion(
+            submission_id=submission.id,
+            version_number=1,
+            storage_key=storage_key,
+            original_filename="environmental-science-report.txt",
+            content_type="text/plain",
+            file_size_bytes=len(
+                b"Demo student submission: fictional field observations and conclusions."
+            ),
+        )
+    )
+    db.flush()
+    return submission
+
+
 def _ensure_invitation(
     db: Session,
     organization: Organization,
@@ -990,6 +1113,15 @@ def _seed_school(
         _ensure_school_course(db, organization, "Digital Skills", users[16]),
         _ensure_school_course(db, organization, "Kiswahili Communication", users[20]),
     )
+    student = users[36]
+    _ensure_school_course_enrollment(db, courses[1], student)
+    assignment = _ensure_school_assignment(
+        db,
+        organization,
+        courses[1],
+        users[14],
+    )
+    _ensure_school_submission(db, assignment, student)
     schedules = (
         (
             courses[0],

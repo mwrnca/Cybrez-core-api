@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     # server-generated content like notifications and emails.
     # Set this to the real production frontend URL in prod .env.
     FRONTEND_URL: str = "http://localhost:5173"
+    SCHOOL_UPLOAD_DIR: str = ".school-uploads"
 
     # ---------------------------------------------------------------------------
     # Rate limiting (requests per minute, per key)

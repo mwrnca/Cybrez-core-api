@@ -1,0 +1,641 @@
+import mimetypes
+import zipfile
+from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, joinedload
+
+from app.api.dependencies import get_current_user
+from app.config.settings import settings
+from app.core.roles import Roles
+from app.database.session import get_db
+from app.models.membership import Membership
+from app.models.school_assignment import (
+    SchoolAssignment,
+    SchoolSubmission,
+    SchoolSubmissionVersion,
+)
+from app.models.school_course import SchoolCourse
+from app.models.school_course_enrollment import SchoolCourseEnrollment
+from app.models.user import User
+from app.repositories.membership_repository import MembershipRepository
+from app.repositories.organization_repository import OrganizationRepository
+from app.schemas.school_assignment import (
+    SchoolAssignmentCreate,
+    SchoolAssignmentListItem,
+    SchoolAssignmentResponse,
+    SchoolSubmissionFeedback,
+    SchoolSubmissionListItem,
+    SchoolSubmissionResponse,
+    SchoolSubmissionVersionResponse,
+)
+from app.services.file_storage import LocalFileStorage
+
+router = APIRouter(
+    prefix="/organizations/{organization_public_id}/school",
+    tags=["School assignments"],
+)
+
+storage = LocalFileStorage(
+    Path(__file__).resolve().parents[4] / settings.SCHOOL_UPLOAD_DIR
+)
+
+
+def _school_membership(
+    db: Session,
+    organization_id: UUID,
+    user: User,
+) -> Membership:
+    organization = OrganizationRepository.get_by_public_id(db, organization_id)
+    if organization is None or organization.organization_type != "school":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="School organization not found.",
+        )
+    membership = MembershipRepository.get_by_user_and_organization(
+        db, user.public_id, organization.public_id
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a member of this school.",
+        )
+    return membership
+
+
+def _course(
+    db: Session,
+    organization_id: UUID,
+    course_id: UUID,
+) -> SchoolCourse:
+    course = (
+        db.query(SchoolCourse)
+        .filter(
+            SchoolCourse.public_id == course_id,
+            SchoolCourse.organization_id == organization_id,
+        )
+        .first()
+    )
+    if course is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Course not found.",
+        )
+    return course
+
+
+def _assignment(
+    db: Session,
+    organization_id: UUID,
+    assignment_id: UUID,
+) -> SchoolAssignment:
+    assignment = (
+        db.query(SchoolAssignment)
+        .options(
+            joinedload(SchoolAssignment.course),
+            joinedload(SchoolAssignment.submissions).joinedload(
+                SchoolSubmission.versions
+            ),
+        )
+        .filter(
+            SchoolAssignment.public_id == assignment_id,
+            SchoolAssignment.organization_id == organization_id,
+        )
+        .first()
+    )
+    if assignment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Assignment not found.",
+        )
+    return assignment
+
+
+def _is_enrolled(db: Session, course_id: int, student_id: UUID) -> bool:
+    return (
+        db.query(SchoolCourseEnrollment.id)
+        .filter(
+            SchoolCourseEnrollment.course_id == course_id,
+            SchoolCourseEnrollment.student_id == student_id,
+        )
+        .first()
+        is not None
+    )
+
+
+def _require_course_staff(
+    course: SchoolCourse,
+    membership: Membership,
+    user: User,
+) -> None:
+    if membership.role in {Roles.OWNER, Roles.ADMIN}:
+        return
+    if membership.role != Roles.STUDENT and course.lecturer_id == user.public_id:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Only this course's lecturer or a school admin can manage assignments.",
+    )
+
+
+def _require_assignment_access(
+    db: Session,
+    assignment: SchoolAssignment,
+    user: User,
+) -> Membership:
+    membership = _school_membership(db, assignment.organization_id, user)
+    if membership.role == Roles.STUDENT:
+        if not _is_enrolled(db, assignment.course_id, user.public_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not enrolled in this course.",
+            )
+    else:
+        _require_course_staff(assignment.course, membership, user)
+    return membership
+
+
+def _submission_status(
+    submitted_at: datetime | None,
+    due_at: datetime,
+) -> Literal["submitted", "late", "missing"]:
+    if submitted_at is None:
+        return "missing"
+    if submitted_at.tzinfo is None:
+        submitted_at = submitted_at.replace(tzinfo=timezone.utc)
+    if due_at.tzinfo is None:
+        due_at = due_at.replace(tzinfo=timezone.utc)
+    return "late" if submitted_at > due_at else "submitted"
+
+
+def _validate_file(filename: str, data: bytes, allowed_types: list[str]) -> str:
+    normalized_name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    extension = Path(normalized_name).suffix.lower()
+    if extension not in allowed_types:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="This file type is not allowed for the assignment.",
+        )
+
+    is_valid = False
+    if extension == ".pdf":
+        is_valid = data.startswith(b"%PDF-")
+    elif extension == ".docx":
+        try:
+            with zipfile.ZipFile(BytesIO(data)) as archive:
+                names = set(archive.namelist())
+                is_valid = (
+                    "[Content_Types].xml" in names
+                    and "word/document.xml" in names
+                )
+        except zipfile.BadZipFile:
+            is_valid = False
+    elif extension == ".txt":
+        try:
+            data.decode("utf-8")
+            is_valid = b"\x00" not in data
+        except UnicodeDecodeError:
+            is_valid = False
+
+    if not is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="The uploaded file content does not match its file type.",
+        )
+    return extension
+
+
+def _original_filename(filename: str) -> str:
+    basename = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    cleaned = "".join(character for character in basename if character.isprintable())
+    return cleaned[:255] or "submission"
+
+
+def _submission_response(
+    submission: SchoolSubmission,
+) -> SchoolSubmissionResponse:
+    return SchoolSubmissionResponse(
+        public_id=submission.public_id,
+        assignment_id=submission.assignment.public_id,
+        student_id=submission.student_id,
+        student_name=submission.student.full_name,
+        student_email=submission.student.email,
+        submitted_at=submission.submitted_at,
+        submission_status=_submission_status(
+            submission.submitted_at,
+            submission.assignment.due_at,
+        ),
+        grade=submission.grade,
+        feedback=submission.feedback,
+        versions=submission.versions,
+    )
+
+
+@router.post(
+    "/courses/{course_public_id}/assignments",
+    response_model=SchoolAssignmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_assignment(
+    organization_public_id: UUID,
+    course_public_id: UUID,
+    data: SchoolAssignmentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    membership = _school_membership(db, organization_public_id, current_user)
+    course = _course(db, organization_public_id, course_public_id)
+    _require_course_staff(course, membership, current_user)
+    assignment = SchoolAssignment(
+        organization_id=organization_public_id,
+        course_id=course.id,
+        created_by=current_user.public_id,
+        title=data.title,
+        instructions=data.instructions,
+        due_at=data.due_at,
+        allowed_file_types=data.allowed_file_types,
+        max_file_size_bytes=data.max_file_size_bytes,
+    )
+    db.add(assignment)
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
+@router.get(
+    "/courses/{course_public_id}/assignments",
+    response_model=list[SchoolAssignmentListItem],
+)
+def list_assignments(
+    organization_public_id: UUID,
+    course_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    membership = _school_membership(db, organization_public_id, current_user)
+    course = _course(db, organization_public_id, course_public_id)
+    if membership.role == Roles.STUDENT:
+        if not _is_enrolled(db, course.id, current_user.public_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not enrolled in this course.",
+            )
+    else:
+        _require_course_staff(course, membership, current_user)
+
+    assignments = (
+        db.query(SchoolAssignment)
+        .options(
+            joinedload(SchoolAssignment.course),
+            joinedload(SchoolAssignment.submissions).joinedload(SchoolSubmission.student),
+        )
+        .filter(
+            SchoolAssignment.organization_id == organization_public_id,
+            SchoolAssignment.course_id == course.id,
+        )
+        .order_by(SchoolAssignment.due_at)
+        .all()
+    )
+    results = []
+    for assignment in assignments:
+        item = SchoolAssignmentListItem.model_validate(assignment)
+        if membership.role == Roles.STUDENT:
+            submission = next(
+                (
+                    item
+                    for item in assignment.submissions
+                    if item.student_id == current_user.public_id
+                ),
+                None,
+            )
+            item = item.model_copy(
+                update={
+                    "submission_status": _submission_status(
+                        submission.submitted_at if submission else None,
+                        assignment.due_at,
+                    ),
+                    "submitted_at": (
+                        submission.submitted_at if submission else None
+                    ),
+                }
+            )
+        else:
+            item = item.model_copy(
+                update={"submission_status": None, "submitted_at": None}
+            )
+        results.append(item)
+    return results
+
+
+@router.get(
+    "/assignments/{assignment_public_id}/my-submission",
+    response_model=SchoolSubmissionResponse | None,
+)
+def get_my_submission(
+    organization_public_id: UUID,
+    assignment_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    assignment = _assignment(db, organization_public_id, assignment_public_id)
+    membership = _require_assignment_access(db, assignment, current_user)
+    if membership.role != Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This endpoint is only available to students.",
+        )
+    submission = (
+        db.query(SchoolSubmission)
+        .options(
+            joinedload(SchoolSubmission.assignment),
+            joinedload(SchoolSubmission.student),
+            joinedload(SchoolSubmission.versions),
+        )
+        .filter(
+            SchoolSubmission.assignment_id == assignment.id,
+            SchoolSubmission.student_id == current_user.public_id,
+        )
+        .first()
+    )
+    return _submission_response(submission) if submission is not None else None
+
+
+@router.post(
+    "/assignments/{assignment_public_id}/submissions",
+    response_model=SchoolSubmissionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_assignment(
+    organization_public_id: UUID,
+    assignment_public_id: UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    assignment = _assignment(db, organization_public_id, assignment_public_id)
+    membership = _require_assignment_access(db, assignment, current_user)
+    if membership.role != Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only enrolled students can submit this assignment.",
+        )
+    if file.filename is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A filename is required.",
+        )
+    data = file.file.read(assignment.max_file_size_bytes + 1)
+    if len(data) > assignment.max_file_size_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="The uploaded file exceeds the assignment size limit.",
+        )
+    extension = _validate_file(
+        file.filename,
+        data,
+        assignment.allowed_file_types,
+    )
+
+    submission = (
+        db.query(SchoolSubmission)
+        .filter(
+            SchoolSubmission.assignment_id == assignment.id,
+            SchoolSubmission.student_id == current_user.public_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    if submission is not None:
+        due_at = assignment.due_at
+        if due_at.tzinfo is None:
+            due_at = due_at.replace(tzinfo=timezone.utc)
+        if now > due_at:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Resubmissions are closed after the due date.",
+            )
+    else:
+        submission = SchoolSubmission(
+            assignment_id=assignment.id,
+            student_id=current_user.public_id,
+            submitted_at=now,
+        )
+        db.add(submission)
+        db.flush()
+
+    storage_key = storage.save(data, extension)
+    version_number = len(submission.versions) + 1
+    version = SchoolSubmissionVersion(
+        submission_id=submission.id,
+        version_number=version_number,
+        storage_key=storage_key,
+        original_filename=_original_filename(file.filename),
+        content_type=mimetypes.guess_type(file.filename)[0]
+        or "application/octet-stream",
+        file_size_bytes=len(data),
+    )
+    submission.submitted_at = now
+    db.add(version)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        storage.delete(storage_key)
+        raise
+    db.refresh(submission)
+    submission = (
+        db.query(SchoolSubmission)
+        .options(
+            joinedload(SchoolSubmission.assignment),
+            joinedload(SchoolSubmission.student),
+            joinedload(SchoolSubmission.versions),
+        )
+        .filter(SchoolSubmission.id == submission.id)
+        .first()
+    )
+    return _submission_response(submission)
+
+
+@router.get(
+    "/assignments/{assignment_public_id}/submissions",
+    response_model=list[SchoolSubmissionListItem],
+)
+def list_submissions(
+    organization_public_id: UUID,
+    assignment_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    assignment = _assignment(db, organization_public_id, assignment_public_id)
+    membership = _require_assignment_access(db, assignment, current_user)
+    if membership.role == Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Students cannot view the course submission list.",
+        )
+    enrollments = (
+        db.query(SchoolCourseEnrollment)
+        .options(joinedload(SchoolCourseEnrollment.course))
+        .filter(SchoolCourseEnrollment.course_id == assignment.course_id)
+        .all()
+    )
+    submissions = (
+        db.query(SchoolSubmission)
+        .options(
+            joinedload(SchoolSubmission.assignment),
+            joinedload(SchoolSubmission.student),
+            joinedload(SchoolSubmission.versions),
+        )
+        .filter(SchoolSubmission.assignment_id == assignment.id)
+        .all()
+    )
+    by_student = {submission.student_id: submission for submission in submissions}
+    results = []
+    for enrollment in enrollments:
+        student = (
+            db.query(User)
+            .filter(User.public_id == enrollment.student_id)
+            .first()
+        )
+        if student is None:
+            continue
+        submission = by_student.get(student.public_id)
+        latest_version = submission.versions[-1] if submission else None
+        results.append(
+            SchoolSubmissionListItem(
+                submission_id=submission.public_id if submission else None,
+                student_id=student.public_id,
+                student_name=student.full_name,
+                student_email=student.email,
+                submission_status=_submission_status(
+                    submission.submitted_at if submission else None,
+                    assignment.due_at,
+                ),
+                submitted_at=submission.submitted_at if submission else None,
+                latest_version=(
+                    SchoolSubmissionVersionResponse.model_validate(latest_version)
+                    if latest_version
+                    else None
+                ),
+            )
+        )
+    return results
+
+
+@router.get("/submissions/{submission_public_id}/versions/{version_public_id}/file")
+def download_submission_version(
+    organization_public_id: UUID,
+    submission_public_id: UUID,
+    version_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    submission = (
+        db.query(SchoolSubmission)
+        .options(
+            joinedload(SchoolSubmission.assignment).joinedload(
+                SchoolAssignment.course
+            )
+        )
+        .join(SchoolAssignment)
+        .filter(
+            SchoolSubmission.public_id == submission_public_id,
+            SchoolAssignment.organization_id == organization_public_id,
+        )
+        .first()
+    )
+    if submission is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Submission not found.",
+        )
+    membership = _require_assignment_access(
+        db,
+        submission.assignment,
+        current_user,
+    )
+    if membership.role == Roles.STUDENT and submission.student_id != current_user.public_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only download your own submission files.",
+        )
+    version = (
+        db.query(SchoolSubmissionVersion)
+        .filter(
+            SchoolSubmissionVersion.public_id == version_public_id,
+            SchoolSubmissionVersion.submission_id == submission.id,
+        )
+        .first()
+    )
+    if version is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Submission file version not found.",
+        )
+    path = storage.resolve(version.storage_key)
+    if not path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Submission file is unavailable.",
+        )
+    return FileResponse(
+        path,
+        media_type=version.content_type,
+        filename=version.original_filename,
+    )
+
+
+@router.patch(
+    "/submissions/{submission_public_id}/feedback",
+    response_model=SchoolSubmissionResponse,
+)
+def update_submission_feedback(
+    organization_public_id: UUID,
+    submission_public_id: UUID,
+    data: SchoolSubmissionFeedback,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    submission = (
+        db.query(SchoolSubmission)
+        .options(
+            joinedload(SchoolSubmission.assignment).joinedload(
+                SchoolAssignment.course
+            ),
+            joinedload(SchoolSubmission.student),
+            joinedload(SchoolSubmission.versions),
+        )
+        .join(SchoolAssignment)
+        .filter(
+            SchoolSubmission.public_id == submission_public_id,
+            SchoolAssignment.organization_id == organization_public_id,
+        )
+        .first()
+    )
+    if submission is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Submission not found.",
+        )
+    membership = _require_assignment_access(
+        db,
+        submission.assignment,
+        current_user,
+    )
+    if membership.role == Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Students cannot grade or provide feedback.",
+        )
+    submission.feedback = data.feedback
+    submission.grade = data.grade
+    db.commit()
+    db.refresh(submission)
+    return _submission_response(submission)

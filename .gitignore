@@ -10,6 +10,7 @@ __pycache__/
 .env
 .env.test
 .env.example
+.school-uploads/
 
 # IDE
 .vscode/

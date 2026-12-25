@@ -19,6 +19,11 @@ from app.models.school_course import SchoolCourse
 from app.models.school_schedule import SchoolSchedule
 from app.models.school_event import SchoolEvent
 from app.models.school_course_enrollment import SchoolCourseEnrollment
+from app.models.school_assignment import (
+    SchoolAssignment,
+    SchoolSubmission,
+    SchoolSubmissionVersion,
+)
 
 
 __all__ = [
@@ -42,5 +47,8 @@ __all__ = [
     "SchoolCourse",
     "SchoolSchedule",
     "SchoolEvent",
+    "SchoolAssignment",
+    "SchoolSubmission",
+    "SchoolSubmissionVersion",
     "SchoolCourseEnrollment",
 ]

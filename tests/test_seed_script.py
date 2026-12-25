@@ -2,6 +2,15 @@ import pytest
 
 from app.core.roles import Roles
 from app.models.enums import OrganizationType, UserRole
+from app.models.school_assignment import (
+    SchoolAssignment,
+    SchoolSubmission,
+    SchoolSubmissionVersion,
+)
+from app.models.school_course import SchoolCourse
+from app.models.school_course_enrollment import SchoolCourseEnrollment
+from app.models.user import User
+import seed
 from seed import (
     ACCOUNT_MANIFEST,
     ORGANIZATION_SPECS,
@@ -29,6 +38,7 @@ def test_seed_manifest_documents_fifty_example_accounts_and_all_roles():
         Roles.MANAGER,
         Roles.EMPLOYEE,
         Roles.VIEWER,
+        Roles.STUDENT,
     }
     accepted_account = ACCOUNT_MANIFEST[47]
     assert any(
@@ -36,6 +46,13 @@ def test_seed_manifest_documents_fifty_example_accounts_and_all_roles():
         and membership["role"] == Roles.EMPLOYEE
         for membership in accepted_account["memberships"]
     )
+    student_account = ACCOUNT_MANIFEST[35]
+    assert any(
+        membership["organization_key"] == "school_nairobi"
+        and membership["role"] == Roles.STUDENT
+        for membership in student_account["memberships"]
+    )
+    assert "private assignment submissions" in student_account["purpose"]
     markdown = render_seed_data_markdown()
     assert "pending invitation to CYBREZ Demo School Nairobi" in markdown
     assert "expired invitation to CYBREZ Demo School Nairobi" in markdown
@@ -74,3 +91,54 @@ def test_seed_target_requires_explicit_non_production_mode_when_debug_is_off():
         debug=False,
         environment_modes=["development"],
     )
+
+
+def test_seed_creates_a_student_assignment_and_submission(db, monkeypatch, tmp_path):
+    from app.services.file_storage import LocalFileStorage
+
+    monkeypatch.setattr(
+        seed,
+        "LocalFileStorage",
+        lambda _root: LocalFileStorage(tmp_path),
+    )
+    seed.seed_database(db)
+    seed.seed_database(db)
+
+    student = db.query(User).filter(User.email == "demo.user36@example.com").one()
+    course = (
+        db.query(SchoolCourse)
+        .filter(SchoolCourse.name == "Environmental Science")
+        .one()
+    )
+    enrollment = (
+        db.query(SchoolCourseEnrollment)
+        .filter(
+            SchoolCourseEnrollment.course_id == course.id,
+            SchoolCourseEnrollment.student_id == student.public_id,
+        )
+        .one()
+    )
+    assignment = (
+        db.query(SchoolAssignment)
+        .filter(
+            SchoolAssignment.course_id == course.id,
+            SchoolAssignment.title == "Demo: Environmental Science Lab Report",
+        )
+        .one()
+    )
+    submission = (
+        db.query(SchoolSubmission)
+        .filter(
+            SchoolSubmission.assignment_id == assignment.id,
+            SchoolSubmission.student_id == student.public_id,
+        )
+        .one()
+    )
+    assert enrollment is not None
+    assert submission.versions[0].original_filename == (
+        "environmental-science-report.txt"
+    )
+    assert db.query(SchoolAssignment).count() == 1
+    assert db.query(SchoolSubmission).count() == 1
+    assert db.query(SchoolSubmissionVersion).count() == 1
+    assert len(list(tmp_path.iterdir())) == 1
