@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
+from app.schemas.school_ai_policy import CourseAiPolicy
+
 
 class SchoolRoomCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -38,6 +40,8 @@ class SchoolCourseResponse(BaseModel):
     name: str
     lecturer_id: UUID
     lecturer_name: str
+    ai_policy: CourseAiPolicy
+    ai_policy_note: str | None
     created_at: datetime
     updated_at: datetime
 

@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     SMTP_USE_TLS: bool = True
     SMTP_TIMEOUT_SECONDS: int = 10
 
+    # Optional AI-writing check. "off" (default) or "http".
+    AI_WRITING_CHECK_PROVIDER: str = "off"
+    AI_WRITING_CHECK_URL: str | None = None
+    AI_WRITING_CHECK_API_KEY: str | None = None
+    AI_WRITING_CHECK_TIMEOUT_SECONDS: int = 20
+
     # Rate limiting (requests per minute, per key)
     RATE_LIMIT_LOGIN_PER_MINUTE: int = 10
     RATE_LIMIT_REGISTER_PER_MINUTE: int = 5

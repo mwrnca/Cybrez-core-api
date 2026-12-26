@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
@@ -27,6 +28,7 @@ from app.models.school_integrity_report import SchoolIntegrityReport
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
 from app.repositories.organization_repository import OrganizationRepository
+from app.schemas.school_ai_policy import StudentAiDeclaration
 from app.schemas.school_assignment import (
     SchoolAssignmentCreate,
     SchoolAssignmentListItem,
@@ -40,6 +42,7 @@ from app.schemas.school_integrity_report import (
     SchoolIntegrityReportResponse,
     SchoolIntegrityReportReview,
 )
+from app.services.ai_writing_check_service import UNRELIABLE_TOOL_NOTICE
 from app.services.file_storage import LocalFileStorage
 from app.services.notification_service import NotificationService
 from app.services.school_integrity_service import analyze_submission
@@ -48,6 +51,9 @@ router = APIRouter(
     prefix="/organizations/{organization_public_id}/school",
     tags=["School assignments"],
 )
+
+# A small DOCX can unpack to gigabytes, so limit the unpacked size too.
+MAX_UNPACKED_DOCX_BYTES = 200 * 1024 * 1024
 
 storage = LocalFileStorage(
     Path(__file__).resolve().parents[4] / settings.SCHOOL_UPLOAD_DIR
@@ -196,6 +202,12 @@ def _validate_file(filename: str, data: bytes, allowed_types: list[str]) -> str:
     elif extension == ".docx":
         try:
             with zipfile.ZipFile(BytesIO(data)) as archive:
+                unpacked_size = sum(item.file_size for item in archive.infolist())
+                if unpacked_size > MAX_UNPACKED_DOCX_BYTES:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail="The uploaded document is too large when unpacked.",
+                    )
                 names = set(archive.namelist())
                 is_valid = (
                     "[Content_Types].xml" in names
@@ -261,12 +273,88 @@ def _integrity_report_response(
         matching_passages=report.matching_passages,
         analysis_status=report.analysis_status,
         analysis_note=report.analysis_note,
+        ai_check_score_percent=report.ai_check_score_percent,
+        ai_check_provider=report.ai_check_provider,
+        ai_checked_at=report.ai_checked_at,
+        ai_check_notice=UNRELIABLE_TOOL_NOTICE,
         review_status=report.review_status,
         review_note=report.review_note,
         reviewed_by=report.reviewed_by,
         reviewed_at=report.reviewed_at,
         created_at=report.created_at,
     )
+
+
+def _integrity_report(
+    db: Session,
+    organization_public_id: UUID,
+    report_public_id: UUID,
+    current_user: User,
+) -> SchoolIntegrityReport:
+    """Load a report, or reject anyone who is not staff for its course."""
+    report = (
+        db.query(SchoolIntegrityReport)
+        .options(
+            joinedload(SchoolIntegrityReport.assignment).joinedload(
+                SchoolAssignment.course
+            ),
+            joinedload(SchoolIntegrityReport.submission).joinedload(
+                SchoolSubmission.student
+            ),
+            joinedload(SchoolIntegrityReport.version),
+        )
+        .filter(
+            SchoolIntegrityReport.public_id == report_public_id,
+            SchoolIntegrityReport.organization_id == organization_public_id,
+        )
+        .first()
+    )
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Integrity report not found.",
+        )
+    membership = _require_assignment_access(
+        db,
+        report.assignment,
+        current_user,
+    )
+    if membership.role == Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Students cannot use integrity reports.",
+        )
+    return report
+
+
+def _ai_declaration(
+    ai_used: bool = Form(...),
+    ai_tools_used: list[str] = Form(default=[]),
+    ai_usage_note: str | None = Form(default=None),
+) -> StudentAiDeclaration:
+    try:
+        declaration = StudentAiDeclaration(
+            ai_used=ai_used,
+            ai_tools_used=ai_tools_used,
+            ai_usage_note=(ai_usage_note or "").strip() or None,
+        )
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The AI declaration is not valid.",
+        ) from error
+    described = declaration.ai_tools_used or declaration.ai_usage_note
+    if declaration.ai_used and not described:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Name the AI tools you used or describe how you used them.",
+        )
+    if not declaration.ai_used and described:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="You listed AI tools but said you did not use AI.",
+        )
+    return declaration
 
 
 @router.post(
@@ -430,6 +518,7 @@ def submit_assignment(
     organization_public_id: UUID,
     assignment_public_id: UUID,
     file: UploadFile = File(...),
+    declaration: StudentAiDeclaration = Depends(_ai_declaration),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -504,6 +593,10 @@ def submit_assignment(
         content_type=mimetypes.guess_type(file.filename)[0]
         or "application/octet-stream",
         file_size_bytes=len(data),
+        ai_used=declaration.ai_used,
+        ai_tools_used=declaration.ai_tools_used,
+        ai_usage_note=declaration.ai_usage_note,
+        ai_policy_at_submission=assignment.course.ai_policy,
         uploaded_at=now,
     )
     submission.submitted_at = now
@@ -597,38 +690,9 @@ def review_integrity_report(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    report = (
-        db.query(SchoolIntegrityReport)
-        .options(
-            joinedload(SchoolIntegrityReport.assignment).joinedload(
-                SchoolAssignment.course
-            ),
-            joinedload(SchoolIntegrityReport.submission).joinedload(
-                SchoolSubmission.student
-            ),
-            joinedload(SchoolIntegrityReport.version),
-        )
-        .filter(
-            SchoolIntegrityReport.public_id == report_public_id,
-            SchoolIntegrityReport.organization_id == organization_public_id,
-        )
-        .first()
+    report = _integrity_report(
+        db, organization_public_id, report_public_id, current_user
     )
-    if report is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Integrity report not found.",
-        )
-    membership = _require_assignment_access(
-        db,
-        report.assignment,
-        current_user,
-    )
-    if membership.role == Roles.STUDENT:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Students cannot review integrity reports.",
-        )
     report.review_status = data.review_status
     report.review_note = data.review_note
     report.reviewed_by = current_user.public_id

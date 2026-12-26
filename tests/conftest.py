@@ -3,17 +3,30 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app.main import app
 from app.database.base import Base
 from app.database.session import get_db
 from app.config.settings import settings
+from app.core.security import pwd_context
 
-TEST_DATABASE_URL = os.getenv(
-    "TEST_DATABASE_URL",
-    "postgresql+psycopg://postgres:p47uk3p47uk3@localhost:5432/cybrez_test",
-)
+# By default, use the same local server and login as .env, but always the
+# separate "cybrez_test" database. No password is written here.
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL") or make_url(
+    settings.DATABASE_URL
+).set(database="cybrez_test").render_as_string(hide_password=False)
+
+# These tests delete every table, so never let them touch a real database.
+if (
+    not TEST_DATABASE_URL.startswith("sqlite")
+    and "test" not in (make_url(TEST_DATABASE_URL).database or "")
+):
+    raise RuntimeError("Tests need a database with 'test' in its name.")
+
+# Full-strength password hashing makes the tests very slow.
+pwd_context.update(bcrypt__rounds=4)
 
 engine_options = (
     {"connect_args": {"check_same_thread": False}}
@@ -88,3 +101,11 @@ def reset_rate_limiters():
 
         for limiter in _registry:
             limiter.max_calls = original_capacities[id(limiter)]
+
+
+@pytest.fixture
+def many_accounts(reset_rate_limiters):
+    """Let one test register more accounts than the normal limit allows."""
+    from app.core.rate_limit import login_limiter, register_limiter
+
+    login_limiter.max_calls = register_limiter.max_calls = 1000

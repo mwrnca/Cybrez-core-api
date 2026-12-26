@@ -134,6 +134,7 @@ def test_students_submit_and_resubmit_private_versioned_files(
 
     first = client.post(
         url,
+        data={"ai_used": "false"},
         files={"file": ("../unsafe name.txt", b"first version", "text/plain")},
         headers=student_headers,
     )
@@ -147,6 +148,7 @@ def test_students_submit_and_resubmit_private_versioned_files(
 
     second = client.post(
         url,
+        data={"ai_used": "false"},
         files={"file": ("final.txt", b"second version", "text/plain")},
         headers=student_headers,
     )
@@ -203,6 +205,7 @@ def test_submissions_are_hidden_from_other_students_and_other_schools(
     base = f"/api/v1/organizations/{organization_id}/school"
     submission = client.post(
         f"{base}/assignments/{assignment['public_id']}/submissions",
+        data={"ai_used": "false"},
         files={"file": ("answer.txt", b"private answer", "text/plain")},
         headers=student_headers,
     ).json()
@@ -325,6 +328,7 @@ def test_integrity_compares_same_assignment_and_earlier_school_work_and_can_be_r
     for headers in (first_headers, second_headers):
         submitted = client.post(
             f"{base}/assignments/{assignment_one['public_id']}/submissions",
+            data={"ai_used": "false"},
             files={"file": ("report.txt", text, "text/plain")},
             headers=headers,
         )
@@ -354,6 +358,7 @@ def test_integrity_compares_same_assignment_and_earlier_school_work_and_can_be_r
     ).json()
     earlier_school_submission = client.post(
         f"{base}/assignments/{assignment_two['public_id']}/submissions",
+        data={"ai_used": "false"},
         files={"file": ("report.txt", text, "text/plain")},
         headers=first_headers,
     )
@@ -420,18 +425,21 @@ def test_assignments_report_missing_late_and_reject_invalid_or_oversized_uploads
 
     too_large = client.post(
         f"{base}/assignments/{overdue['public_id']}/submissions",
+        data={"ai_used": "false"},
         files={"file": ("large.txt", b"12345", "text/plain")},
         headers=student_headers,
     )
     assert too_large.status_code == 413
     wrong_type = client.post(
         f"{base}/assignments/{overdue['public_id']}/submissions",
+        data={"ai_used": "false"},
         files={"file": ("wrong.txt", b"\x00bad", "text/plain")},
         headers=student_headers,
     )
     assert wrong_type.status_code == 415
     late = client.post(
         f"{base}/assignments/{overdue['public_id']}/submissions",
+        data={"ai_used": "false"},
         files={"file": ("late.txt", b"late", "text/plain")},
         headers=student_headers,
     )
@@ -439,6 +447,7 @@ def test_assignments_report_missing_late_and_reject_invalid_or_oversized_uploads
     assert late.json()["submission_status"] == "late"
     closed_resubmission = client.post(
         f"{base}/assignments/{overdue['public_id']}/submissions",
+        data={"ai_used": "false"},
         files={"file": ("again.txt", b"redo", "text/plain")},
         headers=student_headers,
     )

@@ -69,6 +69,16 @@ class SchoolIntegrityReport(Base):
         String(24), nullable=False, default="complete"
     )
     analysis_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Optional AI-writing check. Empty unless a staff member ran it.
+    ai_check_score_percent: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2), nullable=True
+    )
+    ai_check_provider: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )
+    ai_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     review_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="needs_human_review"
     )

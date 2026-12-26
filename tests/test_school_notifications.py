@@ -61,6 +61,7 @@ def test_assignment_submission_and_feedback_notifications(
     base = f"/api/v1/organizations/{organization_id}/school"
     submission = client.post(
         f"{base}/assignments/{assignment.json()['public_id']}/submissions",
+        data={"ai_used": "false"},
         files={"file": ("report.txt", b"Lab results", "text/plain")},
         headers=student_headers,
     )

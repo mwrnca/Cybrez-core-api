@@ -3,6 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
@@ -167,6 +168,15 @@ class SchoolSubmissionVersion(Base):
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     content_type: Mapped[str] = mapped_column(String(120), nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    # The student's own statement. NULL means it was handed in before
+    # declarations existed.
+    ai_used: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ai_tools_used: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    ai_usage_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The course policy the student saw, kept in case it changes later.
+    ai_policy_at_submission: Mapped[str | None] = mapped_column(
+        String(32), nullable=True
+    )
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

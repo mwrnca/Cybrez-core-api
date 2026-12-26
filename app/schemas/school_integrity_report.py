@@ -28,6 +28,10 @@ class SchoolIntegrityReportResponse(BaseModel):
         "extraction_error",
     ]
     analysis_note: str | None
+    ai_check_score_percent: Decimal | None
+    ai_check_provider: str | None
+    ai_checked_at: datetime | None
+    ai_check_notice: str
     review_status: Literal[
         "needs_human_review",
         "reviewed",

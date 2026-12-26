@@ -242,9 +242,10 @@ def test_expired_refresh_session_returns_401(client, db):
 def test_tampered_refresh_token_returns_401(client):
     login_response = register_and_login(client, "tampered@example.com")
     refresh_token = refresh_cookie(login_response)
-    tampered_token = refresh_token[:-1] + (
-        "a" if refresh_token[-1] != "a" else "b"
-    )
+    # Change the first signature character. The last one can decode to the
+    # same bytes, which made this test fail at random.
+    head, signature = refresh_token.rsplit(".", 1)
+    tampered_token = f"{head}.{'a' if signature[0] != 'a' else 'b'}{signature[1:]}"
 
     client.cookies.set(settings.REFRESH_COOKIE_NAME, tampered_token)
     response = client.post("/api/v1/auth/refresh")

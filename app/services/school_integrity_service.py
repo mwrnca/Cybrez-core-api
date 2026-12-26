@@ -84,6 +84,14 @@ def extract_submission_text(data: bytes, extension: str) -> ExtractedText:
         raise DocumentExtractionError(
             "The DOCX package could not be read."
         ) from error
+    except DocumentExtractionError:
+        raise
+    except Exception as error:
+        # Damaged files can make the PDF and DOCX readers fail in many ways.
+        # A student must still be able to hand in the file.
+        raise DocumentExtractionError(
+            "The document could not be read."
+        ) from error
 
     text = text.replace("\x00", "")
     truncated = len(text) > MAX_ANALYZED_TEXT_CHARACTERS

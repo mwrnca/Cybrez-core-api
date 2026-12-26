@@ -69,6 +69,10 @@ class SchoolSubmissionVersionResponse(BaseModel):
     content_type: str
     file_size_bytes: int
     uploaded_at: datetime
+    ai_used: bool | None
+    ai_tools_used: list[str] | None
+    ai_usage_note: str | None
+    ai_policy_at_submission: str | None
 
     model_config = ConfigDict(from_attributes=True)
 
