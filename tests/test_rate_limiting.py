@@ -17,9 +17,13 @@ Tests verify:
 """
 
 import pytest
+from fastapi import Request
 
+from app.config.settings import settings
+from app.core import rate_limit
 from app.core.rate_limit import (
     RateLimiter,
+    _get_client_ip,
     clear_all_limiters,
     invite_create_limiter,
     invite_resend_limiter,
@@ -106,10 +110,11 @@ class TestLoginRateLimit:
         assert "retry-after" in resp.headers
         assert int(resp.headers["retry-after"]) > 0
 
-    def test_login_different_ips_independent(self, client):
+    def test_login_different_ips_independent(self, client, monkeypatch):
         """
-        Two different X-Forwarded-For IPs must have independent buckets.
+        Behind one proxy, two visitor IPs must have independent buckets.
         """
+        monkeypatch.setattr(settings, "TRUSTED_PROXY_COUNT", 1)
         _register(client, "rl-login-ip@example.com")
         _set_limiter_capacity(login_limiter, 1)
 
@@ -481,3 +486,72 @@ class TestLimiterIsolation:
         # key-b is independent
         allowed_b, _ = limiter.is_allowed("key-b")
         assert allowed_b
+
+
+# ---------------------------------------------------------------------------
+# Finding the visitor's address, and cleaning up
+# ---------------------------------------------------------------------------
+
+def _request(*forwarded_for):
+    return Request(
+        {
+            "type": "http",
+            "client": ("10.0.0.9", 1234),
+            "headers": [
+                (b"x-forwarded-for", value.encode()) for value in forwarded_for
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("proxies", "headers", "expected"),
+    [
+        (0, [], "10.0.0.9"),
+        (0, ["1.1.1.1"], "10.0.0.9"),  # no proxy, so the header is fake
+        (1, ["1.1.1.1"], "1.1.1.1"),
+        (1, ["6.6.6.6, 1.1.1.1"], "1.1.1.1"),  # 6.6.6.6 was sent by the visitor
+        (1, ["6.6.6.6", "1.1.1.1"], "1.1.1.1"),
+        (2, ["6.6.6.6, 1.1.1.1, 10.0.0.2"], "1.1.1.1"),
+        (2, ["1.1.1.1"], "10.0.0.9"),  # fewer entries than expected
+        (1, [], "10.0.0.9"),
+    ],
+)
+def test_client_ip_cannot_be_faked(monkeypatch, proxies, headers, expected):
+    monkeypatch.setattr(settings, "TRUSTED_PROXY_COUNT", proxies)
+    assert _get_client_ip(_request(*headers)) == expected
+
+
+def test_fake_forwarded_header_does_not_avoid_the_login_limit(client):
+    _set_limiter_capacity(login_limiter, 2)
+    statuses = [
+        client.post(
+            "/api/v1/auth/login",
+            data={"username": "nobody@example.com", "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"1.2.3.{number}"},
+        ).status_code
+        for number in range(3)
+    ]
+    assert statuses == [401, 401, 429]
+
+
+def test_limiter_forgets_idle_visitors(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: now[0])
+    limiter = RateLimiter(max_calls=1, period_seconds=60)
+    for number in range(50):
+        limiter.is_allowed(f"visitor-{number}")
+    assert len(limiter._calls) == 50
+
+    now[0] += 61
+    assert limiter.is_allowed("visitor-0") == (True, 0)
+    assert list(limiter._calls) == ["visitor-0"]
+    allowed, retry_after = limiter.is_allowed("visitor-0")
+    assert not allowed
+    assert 1 <= retry_after <= 61
+
+
+def test_limit_of_zero_blocks_without_crashing():
+    allowed, retry_after = RateLimiter(0, 60).is_allowed("anyone")
+    assert not allowed
+    assert retry_after >= 1

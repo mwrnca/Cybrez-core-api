@@ -304,20 +304,72 @@ def test_logout_revokes_refresh_session(client, db):
     assert response.status_code == 401
 
 
-def test_logout_rejects_another_users_refresh_token(client):
-    first_login = register_and_login(client, "logout-first@example.com")
-    second_login = register_and_login(client, "logout-second@example.com")
+def test_logout_works_after_the_access_token_expired(client, db):
+    register_and_login(client, "expired@example.com")
 
+    for headers in ({"Authorization": "Bearer expired"}, {}):
+        response = client.post("/api/v1/auth/logout", headers=headers)
+        assert response.status_code == 200
+        assert "Max-Age=0" in response.headers["set-cookie"]
+
+    assert db.query(RefreshSession).one().revoked_at is not None
+    assert client.post("/api/v1/auth/refresh").status_code == 401
+
+
+def test_logout_with_a_bad_cookie_changes_nothing_and_clears_it(client, db):
+    login_response = register_and_login(client, "bad-cookie@example.com")
+    good_token = refresh_cookie(login_response)
+    access_token = login_response.json()["access_token"]
+
+    for bad_token in ("nonsense", access_token):
+        client.cookies.clear()
+        response = client.post(
+            "/api/v1/auth/logout",
+            headers={"Cookie": f"{settings.REFRESH_COOKIE_NAME}={bad_token}"},
+        )
+        assert response.status_code == 200
+        assert "Max-Age=0" in response.headers["set-cookie"]
+
+    assert db.query(RefreshSession).one().revoked_at is None
     response = client.post(
-        "/api/v1/auth/logout",
-        headers={
-            "Authorization": (
-                f"Bearer {first_login.json()['access_token']}"
-            )
-        },
+        "/api/v1/auth/refresh",
+        headers={"Cookie": f"{settings.REFRESH_COOKIE_NAME}={good_token}"},
+    )
+    assert response.status_code == 200
+
+
+def test_refresh_token_hash_covers_the_whole_token():
+    from app.core.security import (
+        create_refresh_token,
+        hash_password,
+        hash_refresh_token,
+        verify_refresh_token,
     )
 
-    assert response.status_code == 401
+    first = create_refresh_token("same-user")
+    second = create_refresh_token("same-user")
+    assert verify_refresh_token(first, hash_refresh_token(first))
+    assert not verify_refresh_token(second, hash_refresh_token(first))
+    # Older sessions keep working.
+    assert verify_refresh_token(first, hash_password(first))
+
+
+def test_logout_only_ends_the_session_in_the_cookie(client, db):
+    first_login = register_and_login(client, "logout-first@example.com")
+    first_cookie = refresh_cookie(first_login)
+    register_and_login(client, "logout-second@example.com")
+
+    # The browser now holds the second person's cookie.
+    assert client.post("/api/v1/auth/logout").status_code == 200
+
+    sessions = db.query(RefreshSession).order_by(RefreshSession.id).all()
+    assert [s.revoked_at is None for s in sessions] == [True, False]
+    client.cookies.clear()
+    response = client.post(
+        "/api/v1/auth/refresh",
+        headers={"Cookie": f"{settings.REFRESH_COOKIE_NAME}={first_cookie}"},
+    )
+    assert response.status_code == 200
 
 
 def test_inactive_user_cannot_refresh(client, db):

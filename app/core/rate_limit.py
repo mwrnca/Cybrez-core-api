@@ -27,6 +27,7 @@ class RateLimiter:
         self.period_seconds = period_seconds
         self._calls: defaultdict[str, deque] = defaultdict(deque)
         self._lock = threading.Lock()
+        self._next_cleanup = 0.0
 
     def is_allowed(self, key: str) -> tuple[bool, int]:
         """
@@ -41,6 +42,10 @@ class RateLimiter:
         window_start = now - self.period_seconds
 
         with self._lock:
+            if now >= self._next_cleanup:
+                self._forget_idle_keys(window_start)
+                self._next_cleanup = now + self.period_seconds
+
             timestamps = self._calls[key]
 
             # Evict timestamps that have left the window
@@ -48,11 +53,23 @@ class RateLimiter:
                 timestamps.popleft()
 
             if len(timestamps) >= self.max_calls:
-                retry_after = max(1, int(timestamps[0] - window_start) + 1)
+                # With a limit of 0 there is no earlier call to wait for.
+                oldest = timestamps[0] if timestamps else now
+                retry_after = max(1, int(oldest - window_start) + 1)
                 return False, retry_after
 
             timestamps.append(now)
             return True, 0
+
+    def _forget_idle_keys(self, window_start: float) -> None:
+        """Drop visitors with no recent calls, so memory cannot grow forever."""
+        idle = [
+            key
+            for key, timestamps in self._calls.items()
+            if not timestamps or timestamps[-1] <= window_start
+        ]
+        for key in idle:
+            del self._calls[key]
 
     def clear(self) -> None:
         with self._lock:
@@ -100,12 +117,20 @@ def _get_client_ip(request: Request) -> str:
     """
     Extract the originating client IP address.
 
-    Reads the leftmost address from X-Forwarded-For when the app sits behind
-    a reverse proxy, otherwise falls back to request.client.host.
+    Each proxy adds the address it saw to the end of X-Forwarded-For. Anything
+    before our own proxies' entries was sent by the visitor and can be fake, so
+    count from the right and use only what TRUSTED_PROXY_COUNT allows.
     """
-    forwarded_for = request.headers.get("X-Forwarded-For")
-    if forwarded_for:
-        return forwarded_for.split(",")[0].strip()
+    trusted = settings.TRUSTED_PROXY_COUNT
+    if trusted > 0:
+        addresses = [
+            address.strip()
+            for value in request.headers.getlist("X-Forwarded-For")
+            for address in value.split(",")
+            if address.strip()
+        ]
+        if len(addresses) >= trusted:
+            return addresses[-trusted]
     if request.client:
         return request.client.host
     return "unknown"

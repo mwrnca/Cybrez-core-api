@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     AI_WRITING_CHECK_API_KEY: str | None = None
     AI_WRITING_CHECK_TIMEOUT_SECONDS: int = 20
 
+    # How many reverse proxies (e.g. nginx or the host's load balancer) sit in
+    # front of the API. 0 means visitors connect directly. Visitors can fake
+    # the X-Forwarded-For header, so only this many entries are trusted.
+    TRUSTED_PROXY_COUNT: int = 0
+
     # Rate limiting (requests per minute, per key)
     RATE_LIMIT_LOGIN_PER_MINUTE: int = 10
     RATE_LIMIT_REGISTER_PER_MINUTE: int = 5

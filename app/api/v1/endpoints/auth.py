@@ -133,26 +133,28 @@ def refresh_token(
 )
 def logout(
     response: Response,
-    current_user: User = Depends(get_current_user),
     refresh_token: str | None = Cookie(
         default=None,
         alias=settings.REFRESH_COOKIE_NAME,
     ),
     db: Session = Depends(get_db),
 ):
-    if refresh_token is None or not AuthService.logout(
-        db,
-        current_user,
-        refresh_token,
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid refresh token",
-        )
+    """
+    End the session in the refresh cookie.
+
+    This does not need an access token: those expire quickly, and logging out
+    must still work afterwards. It always clears the cookie, so logging out
+    twice is fine.
+    """
+    if refresh_token is not None:
+        AuthService.logout(db, refresh_token)
 
     response.delete_cookie(
         key=settings.REFRESH_COOKIE_NAME,
         path=REFRESH_COOKIE_PATH,
+        httponly=True,
+        secure=settings.REFRESH_COOKIE_SECURE,
+        samesite="lax",
     )
     return {"detail": "Logged out"}
 

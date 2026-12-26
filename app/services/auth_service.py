@@ -9,6 +9,7 @@ from app.core.security import (
     create_refresh_token,
     decode_refresh_token,
     hash_password,
+    hash_refresh_token,
     verify_password,
 )
 from app.models.user import User
@@ -153,7 +154,6 @@ class AuthService:
     @staticmethod
     def logout(
         db: Session,
-        current_user: User,
         refresh_token: str,
     ) -> bool:
         try:
@@ -163,9 +163,6 @@ class AuthService:
         except (JWTError, KeyError, TypeError, ValueError):
             return False
 
-        if user_public_id != current_user.public_id:
-            return False
-
         refresh_session = RefreshSessionRepository.get_by_public_id(
             db,
             refresh_session_id,
@@ -173,7 +170,7 @@ class AuthService:
 
         if (
             refresh_session is None
-            or refresh_session.user_id != current_user.public_id
+            or refresh_session.user_id != user_public_id
             or not RefreshSessionRepository.verify_token(
                 refresh_session,
                 refresh_token,
@@ -181,8 +178,9 @@ class AuthService:
         ):
             return False
 
-        RefreshSessionRepository.revoke(refresh_session)
-        db.commit()
+        if refresh_session.revoked_at is None:
+            RefreshSessionRepository.revoke(refresh_session)
+            db.commit()
         return True
 
     @staticmethod
@@ -195,7 +193,7 @@ class AuthService:
         refresh_session = RefreshSession(
             public_id=UUID(payload["jti"]),
             user_id=user.public_id,
-            token_hash=hash_password(refresh_token),
+            token_hash=hash_refresh_token(refresh_token),
             expires_at=datetime.fromtimestamp(
                 payload["exp"],
                 timezone.utc,

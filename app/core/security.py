@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import uuid
 
 from jose import jwt, JWTError
@@ -27,14 +29,19 @@ def verify_password(
 
 
 def hash_refresh_token(token: str) -> str:
-    return pwd_context.hash(token)
+    # bcrypt only reads the first 72 characters, and those are the same in
+    # every token of one user. SHA-256 covers the whole token.
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def verify_refresh_token(
     token: str,
     token_hash: str,
 ) -> bool:
-    return pwd_context.verify(token, token_hash)
+    if token_hash.startswith("$2"):
+        # Sessions created before the change to SHA-256.
+        return pwd_context.verify(token, token_hash)
+    return hmac.compare_digest(hash_refresh_token(token), token_hash)
 
 
 def create_access_token(subject: str) -> str:
