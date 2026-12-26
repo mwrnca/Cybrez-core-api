@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -23,17 +23,19 @@ def queue_daily_school_assignment_reminders(
         tzinfo=local_now.tzinfo,
     )
     next_day = local_start + timedelta(days=1)
-    assignments = (
-        db.query(SchoolAssignment)
-        .filter(
-            SchoolAssignment.due_at >= local_start,
-            SchoolAssignment.due_at < next_day,
-        )
-        .all()
-    )
+    start_utc = local_start.astimezone(timezone.utc)
+    next_day_utc = next_day.astimezone(timezone.utc)
+    assignments = db.query(SchoolAssignment).all()
 
     created_count = 0
     for assignment in assignments:
+        due_at = assignment.due_at
+        if due_at.tzinfo is None:
+            due_at = due_at.replace(tzinfo=timezone.utc)
+        else:
+            due_at = due_at.astimezone(timezone.utc)
+        if not start_utc <= due_at < next_day_utc:
+            continue
         students = (
             db.query(User)
             .join(

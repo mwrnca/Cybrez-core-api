@@ -7,6 +7,8 @@ from typing import Protocol
 class FileStorage(Protocol):
     def save(self, data: bytes, extension: str) -> str: ...
 
+    def read(self, storage_key: str) -> bytes: ...
+
     def resolve(self, storage_key: str) -> Path: ...
 
     def delete(self, storage_key: str) -> None: ...
@@ -31,6 +33,9 @@ class LocalFileStorage:
         if path.parent != self.root:
             raise ValueError("Invalid storage key.")
         return path
+
+    def read(self, storage_key: str) -> bytes:
+        return self.resolve(storage_key).read_bytes()
 
     def delete(self, storage_key: str) -> None:
         path = self.resolve(storage_key)

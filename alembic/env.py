@@ -27,6 +27,7 @@ from app.models.school_assignment import (
 )
 from app.models.notification_preference import NotificationPreference
 from app.models.notification_delivery_log import NotificationDeliveryLog
+from app.models.school_integrity_report import SchoolIntegrityReport
 
 config = context.config
 

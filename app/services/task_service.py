@@ -14,6 +14,7 @@ from app.repositories.task_repository import TaskRepository
 
 from app.schemas.task import TaskCreate, TaskUpdate
 from app.services.activity_log_service import ActivityLogService
+from app.services.notification_service import NotificationService
 
 
 class TaskService:
@@ -143,6 +144,18 @@ class TaskService:
             description=f"Created task '{task.title}'",
         )
 
+        if task.assignee_id is not None:
+            assignee = db.query(User).filter(User.id == task.assignee_id).first()
+            if assignee is not None:
+                NotificationService.create(
+                    db,
+                    assignee,
+                    title="Task assigned to you",
+                    message=f"You were assigned '{task.title}'.",
+                    type="task_assignment",
+                    reference_id=str(task.public_id),
+                )
+
         return task
 
     @staticmethod
@@ -163,6 +176,7 @@ class TaskService:
         data: TaskUpdate,
     ):
         TaskService._ensure_project_open(task.project)
+        previous_assignee_id = task.assignee_id
 
         assignee_id = TaskService._resolve_assignee(
             db,
@@ -200,6 +214,18 @@ class TaskService:
             target_id=task.id,
             description=f"Updated task '{task.title}'",
         )
+
+        if task.assignee_id is not None and task.assignee_id != previous_assignee_id:
+            assignee = db.query(User).filter(User.id == task.assignee_id).first()
+            if assignee is not None:
+                NotificationService.create(
+                    db,
+                    assignee,
+                    title="Task assigned to you",
+                    message=f"You were assigned '{task.title}'.",
+                    type="task_assignment",
+                    reference_id=str(task.public_id),
+                )
 
         return task
 

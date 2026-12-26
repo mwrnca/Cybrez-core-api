@@ -29,12 +29,7 @@ class Settings(BaseSettings):
     SMTP_USE_TLS: bool = True
     SMTP_TIMEOUT_SECONDS: int = 10
 
-    # ---------------------------------------------------------------------------
     # Rate limiting (requests per minute, per key)
-    # These are in-memory limits suitable for single-instance deployments.
-    # For multi-instance / distributed deployments, migrate to shared storage
-    # (e.g. Redis) and update app/core/rate_limit.py accordingly.
-    # ---------------------------------------------------------------------------
     RATE_LIMIT_LOGIN_PER_MINUTE: int = 10
     RATE_LIMIT_REGISTER_PER_MINUTE: int = 5
     RATE_LIMIT_REFRESH_PER_MINUTE: int = 20
@@ -46,6 +41,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         case_sensitive=True,
+        extra="ignore",
     )
 
 

@@ -23,6 +23,7 @@ from app.models.school_assignment import (
 )
 from app.models.school_course import SchoolCourse
 from app.models.school_course_enrollment import SchoolCourseEnrollment
+from app.models.school_integrity_report import SchoolIntegrityReport
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
 from app.repositories.organization_repository import OrganizationRepository
@@ -35,8 +36,13 @@ from app.schemas.school_assignment import (
     SchoolSubmissionResponse,
     SchoolSubmissionVersionResponse,
 )
+from app.schemas.school_integrity_report import (
+    SchoolIntegrityReportResponse,
+    SchoolIntegrityReportReview,
+)
 from app.services.file_storage import LocalFileStorage
 from app.services.notification_service import NotificationService
+from app.services.school_integrity_service import analyze_submission
 
 router = APIRouter(
     prefix="/organizations/{organization_public_id}/school",
@@ -235,6 +241,31 @@ def _submission_response(
         grade=submission.grade,
         feedback=submission.feedback,
         versions=submission.versions,
+    )
+
+
+def _integrity_report_response(
+    report: SchoolIntegrityReport,
+) -> SchoolIntegrityReportResponse:
+    return SchoolIntegrityReportResponse(
+        public_id=report.public_id,
+        submission_id=report.submission.public_id,
+        submission_version_id=report.version.public_id,
+        assignment_id=report.assignment.public_id,
+        student_id=report.submission.student_id,
+        student_name=report.submission.student.full_name,
+        version_number=report.version.version_number,
+        original_filename=report.version.original_filename,
+        similarity_percent=report.similarity_percent,
+        matching_scope=report.matching_scope,
+        matching_passages=report.matching_passages,
+        analysis_status=report.analysis_status,
+        analysis_note=report.analysis_note,
+        review_status=report.review_status,
+        review_note=report.review_note,
+        reviewed_by=report.reviewed_by,
+        reviewed_at=report.reviewed_at,
+        created_at=report.created_at,
     )
 
 
@@ -454,6 +485,15 @@ def submit_assignment(
         db.add(submission)
         db.flush()
 
+    analysis = analyze_submission(
+        db,
+        assignment,
+        current_user.public_id,
+        now,
+        data,
+        extension,
+        storage,
+    )
     storage_key = storage.save(data, extension)
     version_number = len(submission.versions) + 1
     version = SchoolSubmissionVersion(
@@ -464,10 +504,25 @@ def submit_assignment(
         content_type=mimetypes.guess_type(file.filename)[0]
         or "application/octet-stream",
         file_size_bytes=len(data),
+        uploaded_at=now,
     )
     submission.submitted_at = now
     db.add(version)
     try:
+        db.flush()
+        db.add(
+            SchoolIntegrityReport(
+                organization_id=assignment.organization_id,
+                assignment_id=assignment.id,
+                submission_id=submission.id,
+                submission_version_id=version.id,
+                similarity_percent=analysis.similarity_percent,
+                matching_scope=analysis.matching_scope,
+                matching_passages=analysis.matching_passages,
+                analysis_status=analysis.analysis_status,
+                analysis_note=analysis.analysis_note,
+            )
+        )
         db.commit()
     except SQLAlchemyError:
         db.rollback()
@@ -493,6 +548,94 @@ def submit_assignment(
         reference_id=str(assignment.public_id),
     )
     return _submission_response(submission)
+
+
+@router.get(
+    "/assignments/{assignment_public_id}/integrity-reports",
+    response_model=list[SchoolIntegrityReportResponse],
+)
+def list_integrity_reports(
+    organization_public_id: UUID,
+    assignment_public_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    assignment = _assignment(db, organization_public_id, assignment_public_id)
+    membership = _require_assignment_access(db, assignment, current_user)
+    if membership.role == Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Students cannot view integrity reports.",
+        )
+    reports = (
+        db.query(SchoolIntegrityReport)
+        .options(
+            joinedload(SchoolIntegrityReport.assignment),
+            joinedload(SchoolIntegrityReport.submission).joinedload(
+                SchoolSubmission.student
+            ),
+            joinedload(SchoolIntegrityReport.version),
+        )
+        .filter(
+            SchoolIntegrityReport.organization_id == organization_public_id,
+            SchoolIntegrityReport.assignment_id == assignment.id,
+        )
+        .order_by(SchoolIntegrityReport.created_at.desc())
+        .all()
+    )
+    return [_integrity_report_response(report) for report in reports]
+
+
+@router.patch(
+    "/integrity-reports/{report_public_id}",
+    response_model=SchoolIntegrityReportResponse,
+)
+def review_integrity_report(
+    organization_public_id: UUID,
+    report_public_id: UUID,
+    data: SchoolIntegrityReportReview,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    report = (
+        db.query(SchoolIntegrityReport)
+        .options(
+            joinedload(SchoolIntegrityReport.assignment).joinedload(
+                SchoolAssignment.course
+            ),
+            joinedload(SchoolIntegrityReport.submission).joinedload(
+                SchoolSubmission.student
+            ),
+            joinedload(SchoolIntegrityReport.version),
+        )
+        .filter(
+            SchoolIntegrityReport.public_id == report_public_id,
+            SchoolIntegrityReport.organization_id == organization_public_id,
+        )
+        .first()
+    )
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Integrity report not found.",
+        )
+    membership = _require_assignment_access(
+        db,
+        report.assignment,
+        current_user,
+    )
+    if membership.role == Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Students cannot review integrity reports.",
+        )
+    report.review_status = data.review_status
+    report.review_note = data.review_note
+    report.reviewed_by = current_user.public_id
+    report.reviewed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(report)
+    return _integrity_report_response(report)
 
 
 @router.get(

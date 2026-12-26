@@ -207,6 +207,13 @@ def test_submissions_are_hidden_from_other_students_and_other_schools(
         headers=student_headers,
     ).json()
     version_id = submission["versions"][0]["public_id"]
+    integrity_reports = client.get(
+        f"{base}/assignments/{assignment['public_id']}/integrity-reports",
+        headers=owner_headers,
+    )
+    assert integrity_reports.status_code == 200
+    assert len(integrity_reports.json()) == 1
+    report_id = integrity_reports.json()[0]["public_id"]
 
     other_own_submission = client.get(
         f"{base}/assignments/{assignment['public_id']}/my-submission",
@@ -224,6 +231,11 @@ def test_submissions_are_hidden_from_other_students_and_other_schools(
         headers=other_student_headers,
     )
     assert hidden_file.status_code == 403
+    hidden_reports = client.get(
+        f"{base}/assignments/{assignment['public_id']}/integrity-reports",
+        headers=other_student_headers,
+    )
+    assert hidden_reports.status_code == 403
 
     outsider, outsider_headers = add_student(
         client, organization_id, "not-enrolled@example.com"
@@ -246,6 +258,11 @@ def test_submissions_are_hidden_from_other_students_and_other_schools(
         headers=nonmember_headers,
     )
     assert nonmember_file.status_code == 403
+    nonmember_reports = client.get(
+        f"{base}/assignments/{assignment['public_id']}/integrity-reports",
+        headers=nonmember_headers,
+    )
+    assert nonmember_reports.status_code == 403
 
     other_school = client.post(
         "/api/v1/organizations",
@@ -260,6 +277,114 @@ def test_submissions_are_hidden_from_other_students_and_other_schools(
         headers=nonmember_headers,
     )
     assert other_school_access.status_code == 404
+    other_school_file = client.get(
+        f"/api/v1/organizations/{other_organization_id}/school/submissions/"
+        f"{submission['public_id']}/versions/{version_id}/file",
+        headers=nonmember_headers,
+    )
+    assert other_school_file.status_code == 404
+    other_school_reports = client.get(
+        f"/api/v1/organizations/{other_organization_id}/school/"
+        f"assignments/{assignment['public_id']}/integrity-reports",
+        headers=nonmember_headers,
+    )
+    assert other_school_reports.status_code == 404
+
+
+def test_integrity_compares_same_assignment_and_earlier_school_work_and_can_be_reviewed(
+    client,
+    temporary_upload_storage,
+):
+    _, owner_headers, organization_id, course = setup_school(client)
+    first_student, first_headers = add_student(
+        client, organization_id, "first@example.com"
+    )
+    second_student, second_headers = add_student(
+        client, organization_id, "second@example.com"
+    )
+    for student in (first_student, second_student):
+        enroll(
+            client,
+            organization_id,
+            course["public_id"],
+            student["public_id"],
+            owner_headers,
+        )
+
+    text = (
+        b"This carefully prepared laboratory report explains the observed "
+        b"results and describes the measurement process in detail."
+    )
+    assignment_one = create_assignment(
+        client,
+        organization_id,
+        course["public_id"],
+        owner_headers,
+    ).json()
+    base = f"/api/v1/organizations/{organization_id}/school"
+    for headers in (first_headers, second_headers):
+        submitted = client.post(
+            f"{base}/assignments/{assignment_one['public_id']}/submissions",
+            files={"file": ("report.txt", text, "text/plain")},
+            headers=headers,
+        )
+        assert submitted.status_code == 201, submitted.text
+
+    same_assignment_reports = client.get(
+        f"{base}/assignments/{assignment_one['public_id']}/integrity-reports",
+        headers=owner_headers,
+    )
+    assert same_assignment_reports.status_code == 200
+    same_assignment_report = next(
+        report
+        for report in same_assignment_reports.json()
+        if report["student_id"] == second_student["public_id"]
+    )
+    assert same_assignment_report["similarity_percent"] == "100.00"
+    assert same_assignment_report["matching_scope"] == "same_assignment"
+    assert same_assignment_report["review_status"] == "needs_human_review"
+    assert same_assignment_report["matching_passages"]
+    assert "first@example.com" not in str(same_assignment_report)
+
+    assignment_two = create_assignment(
+        client,
+        organization_id,
+        course["public_id"],
+        owner_headers,
+    ).json()
+    earlier_school_submission = client.post(
+        f"{base}/assignments/{assignment_two['public_id']}/submissions",
+        files={"file": ("report.txt", text, "text/plain")},
+        headers=first_headers,
+    )
+    assert earlier_school_submission.status_code == 201
+    prior_work_reports = client.get(
+        f"{base}/assignments/{assignment_two['public_id']}/integrity-reports",
+        headers=owner_headers,
+    )
+    prior_work_report = prior_work_reports.json()[0]
+    assert prior_work_report["similarity_percent"] == "100.00"
+    assert prior_work_report["matching_scope"] == "earlier_school_submission"
+
+    reviewed = client.patch(
+        f"{base}/integrity-reports/{prior_work_report['public_id']}",
+        json={
+            "review_status": "reviewed",
+            "review_note": "Compared the highlighted passage manually.",
+        },
+        headers=owner_headers,
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["review_status"] == "reviewed"
+    assert reviewed.json()["review_note"] == "Compared the highlighted passage manually."
+
+    dismissed = client.patch(
+        f"{base}/integrity-reports/{same_assignment_report['public_id']}",
+        json={"review_status": "dismissed"},
+        headers=owner_headers,
+    )
+    assert dismissed.status_code == 200, dismissed.text
+    assert dismissed.json()["review_status"] == "dismissed"
 
 
 def test_assignments_report_missing_late_and_reject_invalid_or_oversized_uploads(
