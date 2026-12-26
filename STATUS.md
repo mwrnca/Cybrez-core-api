@@ -1,5 +1,7 @@
 # Status check (27 December 2026)
 
+> See `NOTES.md` for the result. Everything marked missing below is now done.
+
 This is the starting point, written **before** any code was changed.
 The newest branch in both repos was `feature/school-students`
 (backend `91edf7e`, website `882cc8a`). The new work is on

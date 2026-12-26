@@ -8,9 +8,16 @@ __pycache__/
 
 # Environment
 .env
-.env.test
-.env.example
+.env.*
+!.env.example
+
+# Student files and backups
 .school-uploads/
+uploads/
+*.bak
+
+# Node
+node_modules/
 
 # IDE
 .vscode/
@@ -27,6 +34,3 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
-*.bak
-.env.*
-!.env.example
