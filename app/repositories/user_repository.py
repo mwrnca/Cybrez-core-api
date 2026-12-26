@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.user import User
@@ -22,9 +23,12 @@ class UserRepository:
         db: Session,
         email: str,
     ):
+        # Capital letters do not matter in an email address. If two older
+        # accounts differ only by capitals, prefer the exact match.
         return (
             db.query(User)
-            .filter(User.email == email)
+            .filter(func.lower(User.email) == email.strip().lower())
+            .order_by((User.email == email).desc(), User.id)
             .first()
         )
 

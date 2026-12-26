@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 from jose import JWTError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.models.enums import UserRole
 from app.core.security import (
@@ -31,7 +32,7 @@ class AuthService:
             raise ValueError("Email already exists")
 
         user = User(
-            email=user_data.email,
+            email=user_data.email.lower(),
             full_name=user_data.full_name,
             hashed_password=hash_password(
                 user_data.password
@@ -39,7 +40,12 @@ class AuthService:
             role=UserRole.consumer,        
         )
 
-        return UserRepository.create(db, user)
+        try:
+            return UserRepository.create(db, user)
+        except IntegrityError as error:
+            # Two signups with the same email arrived at the same moment.
+            db.rollback()
+            raise ValueError("Email already exists") from error
 
     @staticmethod
     def login(

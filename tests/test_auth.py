@@ -360,3 +360,67 @@ def test_access_token_authentication_still_works(client):
 
     assert response.status_code == 200
     assert response.json()["email"] == "access-token@example.com"
+
+
+def signup(client, email, password="password123", full_name="Test User"):
+    return client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": password, "full_name": full_name},
+    )
+
+
+def test_signup_treats_email_capitals_as_the_same_account(client, db):
+    from app.models.user import User
+
+    first = signup(client, "Amina@Example.com")
+    assert first.status_code == 201
+    assert first.json()["email"] == "amina@example.com"
+
+    duplicate = signup(client, "AMINA@example.com")
+    assert duplicate.status_code == 400
+    assert duplicate.json()["detail"] == "Email already exists"
+    assert db.query(User).count() == 1
+
+
+def test_login_ignores_email_capitals_for_new_and_older_accounts(client, db):
+    from app.models.user import User
+
+    signup(client, "amina@example.com")
+    user = db.query(User).one()
+    for stored_email in ("amina@example.com", "Amina@example.com"):
+        user.email = stored_email
+        db.commit()
+        for typed_email in ("amina@example.com", "AMINA@example.com"):
+            response = client.post(
+                "/api/v1/auth/login",
+                data={"username": typed_email, "password": "password123"},
+            )
+            assert response.status_code == 200, (stored_email, typed_email)
+
+
+def test_older_accounts_that_differ_by_capitals_stay_separate(client, db):
+    from app.models.user import User
+
+    first = signup(client, "amina@example.com").json()
+    second = signup(client, "other@example.com").json()
+    db.query(User).filter(User.email == "other@example.com").update(
+        {"email": "Amina@example.com"}
+    )
+    db.commit()
+    for email, expected in (
+        ("amina@example.com", first),
+        ("Amina@example.com", second),
+    ):
+        token = client.post(
+            "/api/v1/auth/login",
+            data={"username": email, "password": "password123"},
+        ).json()["access_token"]
+        me = client.get(
+            "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert me.json()["public_id"] == expected["public_id"]
+
+
+def test_signup_rejects_missing_or_too_long_names(client):
+    assert signup(client, "a@example.com", full_name="").status_code == 422
+    assert signup(client, "a@example.com", full_name="x" * 256).status_code == 422
