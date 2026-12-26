@@ -258,6 +258,12 @@ def list_unit_members(
         organization_public_id,
     )
 
+    if membership.role == Roles.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission.",
+        )
+
     unit = OrganizationUnitRepository.get_by_public_id(
         db,
         unit_public_id,

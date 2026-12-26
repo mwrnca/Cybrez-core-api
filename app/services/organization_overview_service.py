@@ -1,8 +1,10 @@
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.permissions import require_role
+from app.core.roles import Roles
+from app.models.invitation import Invitation
 from app.models.user import User
 from app.services.organization_service import (
     OrganizationService,
@@ -29,9 +31,21 @@ class OrganizationOverviewService:
             current_user,
         )
 
+        # The overview includes the activity log, so use the same rule.
+        require_role(db, organization.public_id, current_user, Roles.VIEWER)
+
         stats = DashboardRepository.get_organization_stats(
             db,
             organization.public_id,
+        )
+
+        stats["invitations"] = (
+            db.query(Invitation)
+            .filter(
+                Invitation.organization_id == organization.public_id,
+                Invitation.accepted.is_(False),
+            )
+            .count()
         )
 
         recent_activity = ActivityLogRepository.get_by_organization(

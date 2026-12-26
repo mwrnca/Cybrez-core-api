@@ -120,6 +120,11 @@ class MembershipService:
         role: str,
         granter_role: str | None = None,
     ):
+        if membership.role == Roles.OWNER:
+            raise ValueError(
+                "The owner's role cannot be changed"
+            )
+
         valid_roles = {
             Roles.VIEWER,
             Roles.EMPLOYEE,

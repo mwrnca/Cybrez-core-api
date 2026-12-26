@@ -1,7 +1,9 @@
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 from uuid import UUID
 
+from app.core.role_hierarchy import ROLE_HIERARCHY
+from app.core.roles import Roles
 from app.models.comment import Comment
 from app.models.membership import Membership
 from app.models.organization import Organization
@@ -13,9 +15,22 @@ from app.models.user import User
 class SearchRepository:
 
     @staticmethod
-    def _organization_ids_for_user(user_id: UUID):
+    def _organization_ids_for_user(
+        user_id: UUID,
+        minimum_role: str = Roles.STUDENT,
+    ):
+        """Organizations where the user has at least ``minimum_role``.
+
+        Search must follow the same role rules as the normal pages.
+        """
+        allowed_roles = [
+            role
+            for role, level in ROLE_HIERARCHY.items()
+            if level >= ROLE_HIERARCHY[minimum_role]
+        ]
         return select(Membership.organization_id).where(
             Membership.user_id == user_id,
+            Membership.role.in_(allowed_roles),
         )
 
     @staticmethod
@@ -50,7 +65,7 @@ class SearchRepository:
             db.query(Project)
             .filter(
                 Project.organization_id.in_(
-                    SearchRepository._organization_ids_for_user(user_id)
+                    SearchRepository._organization_ids_for_user(user_id, Roles.VIEWER)
                 ),
                 Project.deleted_at.is_(None),
                 or_(
@@ -72,8 +87,21 @@ class SearchRepository:
             db.query(Task)
             .join(Project)
             .filter(
-                Project.organization_id.in_(
-                    SearchRepository._organization_ids_for_user(user_id)
+                # Employees and viewers only see tasks assigned to them.
+                or_(
+                    Project.organization_id.in_(
+                        SearchRepository._organization_ids_for_user(
+                            user_id, Roles.MANAGER
+                        )
+                    ),
+                    and_(
+                        Project.organization_id.in_(
+                            SearchRepository._organization_ids_for_user(
+                                user_id, Roles.VIEWER
+                            )
+                        ),
+                        Task.assignee.has(User.public_id == user_id),
+                    ),
                 ),
                 Task.deleted_at.is_(None),
                 or_(
@@ -97,7 +125,7 @@ class SearchRepository:
             .join(Project)
             .filter(
                 Project.organization_id.in_(
-                    SearchRepository._organization_ids_for_user(user_id)
+                    SearchRepository._organization_ids_for_user(user_id, Roles.EMPLOYEE)
                 ),
                 Comment.deleted_at.is_(None),
                 Comment.content.ilike(f"%{query}%"),
@@ -117,7 +145,7 @@ class SearchRepository:
             .join(Membership)
             .filter(
                 Membership.organization_id.in_(
-                    SearchRepository._organization_ids_for_user(user_id)
+                    SearchRepository._organization_ids_for_user(user_id, Roles.VIEWER)
                 ),
                 User.deleted_at.is_(None),
                 or_(
