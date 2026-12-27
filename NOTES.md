@@ -259,3 +259,28 @@ one old, harmless warning in `ThemeContext.tsx`.
 - Follow `DEPLOY_CHECKLIST.md` when you are ready.
 - Merge `feature/platform-blocks` in both repos when you are happy. It already
   contains `feature/finish-and-harden`.
+
+## Paused work: departments (28 December 2026)
+
+The full plan is `C:\CYBREZ\ORG_STRUCTURE_PROMPT.md`. A copy is in the newest
+backup folder.
+
+- Branch `feature/org-structure`: departments with heads and deputies, and
+  invitations into a department (backend only, tested).
+- Branch `wip/org-structure-tasks` (this one, on top of it): tasks in a
+  department, approvals, history and the "My department" data. All 312 older and
+  newer tests pass, but the new task rules have no tests of their own yet.
+- No web pages for any of this yet.
+
+Next steps:
+
+1. Write tests for the task rules (`app/core/task_access.py`,
+   `task_service.py`, `unit_work_service.py`), then move this work to
+   `feature/org-structure`.
+2. Show a leaving person's open work before they are removed
+   (`TaskService.open_work` has no address yet).
+3. Build the web pages: department setup, department pages, invitations and work.
+4. Then requests, students, hotel and logistics rights, demo data and documents.
+
+New database changes: `a1d4c7e2f905`, `b2e5d8f3a016`, `c3f6e9a4b127`. They were
+tested up and down on a copy. They were not run on the `cybrez` database.

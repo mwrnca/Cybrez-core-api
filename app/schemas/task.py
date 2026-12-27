@@ -18,11 +18,12 @@ class TaskBase(BaseModel):
 
 
 class TaskCreate(TaskBase):
-    pass
+    # Empty: yes for a department's task or when an approver is chosen.
+    needs_approval: bool | None = None
 
 
 class TaskUpdate(TaskBase):
-    pass
+    needs_approval: bool | None = None
 
 
 class TaskResultSubmit(BaseModel):
@@ -53,6 +54,7 @@ class TaskResponse(TaskBase):
         validation_alias="reviewer_public_id",
     )
 
+    needs_approval: bool = False
     result: str | None = None
     reviewer_feedback: str | None = None
     submitted_at: datetime | None = None

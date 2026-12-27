@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.core.permissions import require_role
 from app.core.roles import Roles
+from app.core.task_access import require_comment_view
 from app.api.dependencies import get_current_user
 from app.core.permissions import require_role
 from app.core.roles import Roles
@@ -52,6 +53,7 @@ def create_comment(
         current_user,
         Roles.EMPLOYEE,
     )
+    require_comment_view(db, task, current_user)
 
     return CommentService.create(
         db,
@@ -87,6 +89,7 @@ def list_comments(
         current_user,
         Roles.EMPLOYEE,
     )
+    require_comment_view(db, task, current_user)
 
     return CommentService.get_all(
         db,
@@ -121,6 +124,7 @@ def update_comment(
         current_user,
         Roles.VIEWER,
     )
+    require_comment_view(db, comment.task, current_user)
 
     if comment.user_id != current_user.id:
         require_role(
@@ -164,6 +168,7 @@ def delete_comment(
         current_user,
         Roles.VIEWER,
     )
+    require_comment_view(db, comment.task, current_user)
 
     if comment.user_id != current_user.id:
         require_role(
@@ -207,6 +212,7 @@ def restore_comment(
         current_user,
         Roles.VIEWER,
     )
+    require_comment_view(db, comment.task, current_user)
 
     if comment.user_id != current_user.id:
         require_role(
@@ -254,5 +260,6 @@ def get_comment(
         current_user,
         Roles.EMPLOYEE,
     )
+    require_comment_view(db, comment.task, current_user)
 
     return comment

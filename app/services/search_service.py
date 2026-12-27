@@ -27,12 +27,12 @@ class SearchService:
         tasks = SearchRepository.search_tasks(
             db,
             query,
-            current_user.public_id,
+            current_user,
         )
         comments = SearchRepository.search_comments(
             db,
             query,
-            current_user.public_id,
+            current_user,
         )
         members = SearchRepository.search_members(
             db,

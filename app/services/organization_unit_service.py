@@ -10,6 +10,7 @@ from app.models.enums import TaskStatus
 from app.models.organization import Organization
 from app.models.organization_unit import OrganizationUnit
 from app.models.organization_unit_membership import OrganizationUnitMembership
+from app.models.project import Project
 from app.models.task import Task
 from app.models.user import User
 from app.schemas.organization_unit import OrganizationUnitSetupItem
@@ -161,6 +162,9 @@ class OrganizationUnitService:
             )
         db.query(Task).filter(Task.organization_unit_id == unit.id).update(
             {Task.organization_unit_id: None}, synchronize_session=False
+        )
+        db.query(Project).filter(Project.organization_unit_id == unit.id).update(
+            {Project.organization_unit_id: None}, synchronize_session=False
         )
         unit.deleted_at = datetime.now(timezone.utc)
         unit.deleted_by = actor.id

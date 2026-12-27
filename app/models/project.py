@@ -32,6 +32,13 @@ class Project(SoftDeleteMixin, Base):
         index=True,
     )
 
+    # Empty: the project is for the whole organization.
+    organization_unit_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organization_units.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     name: Mapped[str] = mapped_column(
         String(255),
         nullable=False,
@@ -86,11 +93,21 @@ class Project(SoftDeleteMixin, Base):
         back_populates="projects",
     )
 
+    organization_unit = relationship("OrganizationUnit")
+
     tasks = relationship(
         "Task",
         back_populates="project",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def unit_id(self):
+        return self.organization_unit.public_id if self.organization_unit else None
+
+    @property
+    def unit_name(self):
+        return self.organization_unit.name if self.organization_unit else None
 
     @property
     def organization_public_id(self):

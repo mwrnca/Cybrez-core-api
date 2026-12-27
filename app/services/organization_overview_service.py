@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.permissions import require_role
 from app.core.roles import Roles
+from app.core.task_access import without_private_tasks
 from app.models.invitation import Invitation
 from app.models.user import User
 from app.services.organization_service import (
@@ -48,9 +49,10 @@ class OrganizationOverviewService:
             .count()
         )
 
-        recent_activity = ActivityLogRepository.get_by_organization(
+        recent_activity = without_private_tasks(
             db,
-            organization.id,
+            current_user,
+            ActivityLogRepository.get_by_organization(db, organization.id),
         )
 
         return {

@@ -8,6 +8,7 @@ from app.schemas.activity_log import (
 from app.api.dependencies import get_current_user
 from app.core.permissions import require_role
 from app.core.roles import Roles
+from app.core.task_access import without_private_tasks
 from app.database.session import get_db
 from app.models.user import User
 from app.repositories.activity_log_repository import (
@@ -50,7 +51,8 @@ def list_activity_logs(
         Roles.VIEWER,
     )
 
-    return ActivityLogRepository.get_by_organization(
+    return without_private_tasks(
         db,
-        organization.id,
+        current_user,
+        ActivityLogRepository.get_by_organization(db, organization.id),
     )

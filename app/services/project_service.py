@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models.organization import Organization
+from app.models.organization_unit import OrganizationUnit
 from app.models.project import Project
 from app.models.task import Task
 from app.models.user import User
@@ -76,9 +77,11 @@ class ProjectService:
         organization: Organization,
         current_user: User,
         data: ProjectCreate,
+        unit: OrganizationUnit | None = None,
     ):
         project = Project(
             organization_id=organization.public_id,
+            organization_unit_id=unit.id if unit else None,
             name=data.name,
             description=data.description,
         )

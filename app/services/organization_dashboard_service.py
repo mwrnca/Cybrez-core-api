@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.organization_access import has_role
 from app.core.roles import Roles
+from app.core.task_access import visible_tasks
 from app.models.enums import TaskStatus
 from app.models.hotel import HotelBooking, HotelRoom, HotelRoomType
 from app.models.invitation import Invitation
@@ -144,8 +145,7 @@ class OrganizationDashboardService:
         today = now.date()
         start_of_today = datetime.combine(today, time.min, tzinfo=now.tzinfo)
 
-        # Same rule as the task pages: managers see every task, others see
-        # only their own, and students see none.
+        # Same rule as the task pages.
         open_tasks = (
             db.query(Task)
             .join(Project, Task.project_id == Project.id)
@@ -155,12 +155,9 @@ class OrganizationDashboardService:
                 Task.deleted_at.is_(None),
                 Task.is_archived.is_(False),
                 Task.status != TaskStatus.done,
+                visible_tasks(db, user),
             )
         )
-        if not has_role(membership, Roles.VIEWER):
-            open_tasks = open_tasks.filter(False)
-        elif not has_role(membership, Roles.MANAGER):
-            open_tasks = open_tasks.filter(Task.assignee_id == user.id)
 
         in_a_week = now + timedelta(days=7)
         upcoming_events = (

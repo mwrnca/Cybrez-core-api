@@ -30,6 +30,7 @@ from app.schemas.organization_unit import (
     OrganizationUnitSetupItem,
     OrganizationUnitUpdate,
 )
+from app.schemas.unit_work import UnitWork
 from app.schemas.organization_unit_membership import (
     MyUnitAccess,
     OrganizationUnitMemberAdd,
@@ -41,6 +42,7 @@ from app.services.organization_unit_membership_service import (
     OrganizationUnitMembershipService,
 )
 from app.services.organization_unit_service import OrganizationUnitService
+from app.services.unit_work_service import UnitWorkService
 
 router = APIRouter(
     prefix="/organizations/{organization_public_id}/units",
@@ -187,6 +189,26 @@ def get_my_units(
             for membership, unit in placed
         ],
     }
+
+
+@router.get("/work", response_model=UnitWork)
+def department_work(
+    organization_public_id: UUID,
+    unit_id: UUID | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """What a head has to look at. Without unit_id: everything they lead."""
+    access = _access(db, organization_public_id, current_user)
+    if not access.is_leader:
+        raise forbidden("This page is for people who lead a department.")
+    unit_ids = set(access.tree.parents) if access.org_wide else access.managed
+    if unit_id is not None:
+        unit = require_unit(db, organization_public_id, unit_id)
+        if not access.can_manage(unit.id):
+            raise forbidden("You do not lead this department.")
+        unit_ids = access.tree.below([unit.id])
+    return UnitWorkService.get(db, access, unit_ids, current_user)
 
 
 @router.get("/unplaced", response_model=list[UnplacedMember])

@@ -1,9 +1,10 @@
-from sqlalchemy import and_, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from uuid import UUID
 
 from app.core.role_hierarchy import ROLE_HIERARCHY
 from app.core.roles import Roles
+from app.core.task_access import visible_comments, visible_tasks
 from app.models.comment import Comment
 from app.models.membership import Membership
 from app.models.organization import Organization
@@ -88,28 +89,13 @@ class SearchRepository:
     def search_tasks(
         db: Session,
         query: str,
-        user_id: UUID,
+        user: User,
     ):
         return (
             db.query(Task)
             .join(Project)
             .filter(
-                # Employees and viewers only see tasks assigned to them.
-                or_(
-                    Project.organization_id.in_(
-                        SearchRepository._organization_ids_for_user(
-                            user_id, Roles.MANAGER
-                        )
-                    ),
-                    and_(
-                        Project.organization_id.in_(
-                            SearchRepository._organization_ids_for_user(
-                                user_id, Roles.VIEWER
-                            )
-                        ),
-                        Task.assignee.has(User.public_id == user_id),
-                    ),
-                ),
+                visible_tasks(db, user),
                 Task.deleted_at.is_(None),
                 Project.deleted_at.is_(None),
                 or_(
@@ -125,16 +111,14 @@ class SearchRepository:
     def search_comments(
         db: Session,
         query: str,
-        user_id: UUID,
+        user: User,
     ):
         return (
             db.query(Comment)
             .join(Task)
             .join(Project)
             .filter(
-                Project.organization_id.in_(
-                    SearchRepository._organization_ids_for_user(user_id, Roles.EMPLOYEE)
-                ),
+                visible_comments(db, user),
                 Comment.deleted_at.is_(None),
                 Task.deleted_at.is_(None),
                 Project.deleted_at.is_(None),

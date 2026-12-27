@@ -10,7 +10,7 @@ class ProjectBase(BaseModel):
 
 
 class ProjectCreate(ProjectBase):
-    pass
+    unit_id: UUID | None = None
 
 
 class ProjectUpdate(ProjectBase):
@@ -20,6 +20,8 @@ class ProjectUpdate(ProjectBase):
 class ProjectResponse(ProjectBase):
     public_id: UUID
     organization_public_id: UUID
+    unit_id: UUID | None = None
+    unit_name: str | None = None
     created_at: datetime
     updated_at: datetime
     is_archived: bool

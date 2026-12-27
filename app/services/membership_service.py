@@ -13,6 +13,7 @@ from app.models.organization_unit import OrganizationUnit
 from app.models.school_course import SchoolCourse
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
+from app.services.task_service import TaskService
 from app.services.activity_log_service import ActivityLogService
 from app.services.organization_unit_membership_service import (
     OrganizationUnitMembershipService,
@@ -313,10 +314,13 @@ class MembershipService:
             ),
         )
 
+        organization_id = membership.organization_id
+        open_work = TaskService.hand_back_work(db, organization_id, user)
         MembershipRepository.delete(
             db,
             membership,
         )
+        TaskService.tell_heads_about(db, organization_id, open_work, user)
 
     @staticmethod
     def leave_organization(
@@ -371,7 +375,10 @@ class MembershipService:
             ),
         )
 
+        organization_id = membership.organization_id
+        open_work = TaskService.hand_back_work(db, organization_id, user)
         MembershipRepository.delete(
             db,
             membership,
         )
+        TaskService.tell_heads_about(db, organization_id, open_work, user)

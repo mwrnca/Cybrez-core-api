@@ -97,6 +97,23 @@ class Task(SoftDeleteMixin, Base):
         index=True,
     )
 
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+        index=True,
+    )
+
+    # When true, only an approver can finish this task.
+    needs_approval: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False,
+    )
+
     result: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
@@ -153,6 +170,11 @@ class Task(SoftDeleteMixin, Base):
     reviewer = relationship(
         "User",
         foreign_keys=[reviewer_id],
+    )
+
+    created_by = relationship(
+        "User",
+        foreign_keys=[created_by_id],
     )
 
     comments = relationship(

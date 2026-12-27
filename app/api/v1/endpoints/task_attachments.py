@@ -8,6 +8,7 @@ from app.api.dependencies import get_current_user
 from app.core.organization_access import has_role
 from app.core.permissions import require_role
 from app.core.roles import Roles
+from app.core.task_access import require_task_view
 from app.database.session import get_db
 from app.models.membership import Membership
 from app.models.shared_core import TaskAttachment
@@ -26,7 +27,7 @@ ALLOWED_TYPES = upload_service.DOCUMENT_TYPES + upload_service.IMAGE_TYPES
 
 
 def _task(db: Session, task_id: UUID, user: User) -> tuple[Task, Membership]:
-    """The same rule as opening the task: managers, or the person assigned."""
+    """The same rule as opening the task."""
     not_found = HTTPException(
         status_code=status.HTTP_404_NOT_FOUND, detail="Task not found."
     )
@@ -39,13 +40,14 @@ def _task(db: Session, task_id: UUID, user: User) -> tuple[Task, Membership]:
     ):
         raise not_found
     membership = require_role(db, task.project.organization_id, user, Roles.VIEWER)
-    if not has_role(membership, Roles.MANAGER) and task.assignee_id != user.id:
-        raise not_found
+    access = require_task_view(db, task, user)
+    # The head of the task's department may also remove files.
+    membership.manages_task = access.can_manage(task.organization_unit_id)
     return task, membership
 
 
 def _can_delete(attachment: TaskAttachment, membership: Membership) -> bool:
-    return has_role(membership, Roles.MANAGER) or (
+    return membership.manages_task or (
         has_role(membership, Roles.EMPLOYEE)
         and attachment.uploaded_by == membership.user_id
     )

@@ -3,11 +3,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.roles import Roles
+from app.core.task_access import visible_tasks
 from app.models.enums import TaskStatus
 from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.task import Task
+from app.models.user import User
 
 
 class DashboardRepository:
@@ -96,12 +98,12 @@ class DashboardRepository:
     @staticmethod
     def get_stats(
         db: Session,
-        user_id: UUID,
+        user: User,
     ):
         organization_ids = (
             db.query(Membership.organization_id)
             .filter(
-                Membership.user_id == user_id,
+                Membership.user_id == user.public_id,
                 # Students cannot open projects or tasks.
                 Membership.role != Roles.STUDENT,
             )
@@ -112,7 +114,7 @@ class DashboardRepository:
             db.query(func.count(Membership.id))
             .join(Organization, Membership.organization_id == Organization.public_id)
             .filter(
-                Membership.user_id == user_id,
+                Membership.user_id == user.public_id,
                 Organization.deleted_at.is_(None),
             )
             .scalar()
@@ -145,7 +147,7 @@ class DashboardRepository:
         tasks = (
             db.query(func.count(Task.id))
             .join(Project)
-            .filter(Project.organization_id.in_(organization_ids))
+            .filter(visible_tasks(db, user))
             .scalar()
         )
 
@@ -153,7 +155,7 @@ class DashboardRepository:
             db.query(func.count(Task.id))
             .join(Project)
             .filter(
-                Project.organization_id.in_(organization_ids),
+                visible_tasks(db, user),
                 Task.status == TaskStatus.done,
             )
             .scalar()
@@ -163,7 +165,7 @@ class DashboardRepository:
             db.query(func.count(Task.id))
             .join(Project)
             .filter(
-                Project.organization_id.in_(organization_ids),
+                visible_tasks(db, user),
                 Task.status != TaskStatus.done,
             )
             .scalar()
@@ -189,12 +191,12 @@ class DashboardRepository:
     @staticmethod
     def tasks_by_status(
         db: Session,
-        user_id: UUID,
+        user: User,
     ):
         organization_ids = (
             db.query(Membership.organization_id)
             .filter(
-                Membership.user_id == user_id,
+                Membership.user_id == user.public_id,
                 # Students cannot open projects or tasks.
                 Membership.role != Roles.STUDENT,
             )
@@ -208,7 +210,7 @@ class DashboardRepository:
             )
             .join(Project)
             .filter(
-                Project.organization_id.in_(organization_ids)
+                visible_tasks(db, user)
             )
             .group_by(Task.status)
             .all()
@@ -225,12 +227,12 @@ class DashboardRepository:
     @staticmethod
     def project_counts(
         db: Session,
-        user_id: UUID,
+        user: User,
     ):
         organization_ids = (
             db.query(Membership.organization_id)
             .filter(
-                Membership.user_id == user_id,
+                Membership.user_id == user.public_id,
                 # Students cannot open projects or tasks.
                 Membership.role != Roles.STUDENT,
             )
@@ -263,12 +265,12 @@ class DashboardRepository:
     @staticmethod
     def tasks_per_month(
         db: Session,
-        user_id: UUID,
+        user: User,
     ):
         organization_ids = (
             db.query(Membership.organization_id)
             .filter(
-                Membership.user_id == user_id,
+                Membership.user_id == user.public_id,
                 # Students cannot open projects or tasks.
                 Membership.role != Roles.STUDENT,
             )
@@ -285,7 +287,7 @@ class DashboardRepository:
             )
             .join(Project)
             .filter(
-                Project.organization_id.in_(organization_ids)
+                visible_tasks(db, user)
             )
             .group_by("month")
             .order_by(func.min(Task.created_at))

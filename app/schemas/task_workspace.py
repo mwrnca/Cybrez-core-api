@@ -47,6 +47,12 @@ class TaskWorkspaceResponse(BaseModel):
     organization_units: list[WorkspaceUnit]
 
     assignee: WorkspacePerson | None
+    reviewer: WorkspacePerson | None = None
+    # Who this goes to when it is submitted.
+    approvers: list[WorkspacePerson] = []
+    needs_approval: bool = False
+    can_manage: bool = False
+    can_approve: bool = False
 
     tools: list[dict]
     activity: list[dict]

@@ -7,7 +7,9 @@ from app.core.permissions import (
     require_role,
 )
 from app.core.roles import Roles
+from app.core.unit_access import UnitAccess, forbidden, require_unit
 from app.database.session import get_db
+from app.models.project import Project
 from app.models.user import User
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.project_repository import ProjectRepository
@@ -23,6 +25,13 @@ router = APIRouter(
     prefix="/projects",
     tags=["Projects"],
 )
+
+
+def _require_manage(db: Session, project: Project, user: User) -> None:
+    """Managers, and the head or deputy of the project's department."""
+    access = UnitAccess(db, project.organization_id, user)
+    if not access.can_manage(project.organization_unit_id):
+        raise forbidden()
 
 
 @router.post(
@@ -46,12 +55,7 @@ def complete_project(
             detail="Project not found",
         )
 
-    require_role(
-        db,
-        project.organization_id,
-        current_user,
-        Roles.MANAGER,
-    )
+    _require_manage(db, project, current_user)
 
     try:
         return ProjectService.complete(
@@ -89,18 +93,25 @@ def create_project(
             detail="Organization not found",
         )
 
-    require_role(
-        db,
-        organization.public_id,
-        current_user,
-        Roles.MANAGER,
+    unit = (
+        require_unit(db, organization.public_id, data.unit_id)
+        if data.unit_id
+        else None
     )
+    access = UnitAccess(db, organization.public_id, current_user)
+    if not access.can_manage(unit.id if unit else None):
+        raise forbidden(
+            "Choose one of the departments you lead."
+            if access.managed
+            else "You do not have permission."
+        )
 
     return ProjectService.create(
         db,
         organization,
         current_user,
         data,
+        unit,
     )
 
 
@@ -158,12 +169,7 @@ def update_project(
             detail="Project not found",
         )
 
-    require_role(
-        db,
-        project.organization_id,
-        current_user,
-        Roles.MANAGER,
-    )
+    _require_manage(db, project, current_user)
 
     return ProjectService.update(
         db,
@@ -300,12 +306,7 @@ def archive_project(
             detail="Project not found",
         )
 
-    require_role(
-        db,
-        project.organization_id,
-        current_user,
-        Roles.MANAGER,
-    )
+    _require_manage(db, project, current_user)
 
     try:
         return ProjectService.archive(
@@ -341,12 +342,7 @@ def unarchive_project(
             detail="Project not found",
         )
 
-    require_role(
-        db,
-        project.organization_id,
-        current_user,
-        Roles.MANAGER,
-    )
+    _require_manage(db, project, current_user)
 
     try:
         return ProjectService.unarchive(

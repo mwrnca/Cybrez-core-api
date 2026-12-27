@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.core.task_access import can_approve_task, require_task_view
+from app.core.unit_access import UnitAccess
 from app.database.session import get_db
 
-from app.models.membership import Membership
 from app.models.task import Task
 from app.models.user import User
 
@@ -27,6 +28,7 @@ from app.repositories.activity_log_repository import ActivityLogRepository
 from app.repositories.task_repository import TaskRepository
 
 from app.schemas.task import TaskResponse
+from app.services.task_service import TaskService
 router = APIRouter(
     prefix="/tasks",
     tags=["Task Workspace"],
@@ -52,40 +54,9 @@ def _get_task_for_user(
             detail="Task not found.",
         )
 
-    organization_id = task.project.organization_id
+    require_task_view(db, task, current_user)
+    return task
 
-    membership = (
-        db.query(Membership)
-        .filter(
-            Membership.organization_id == organization_id,
-            Membership.user_id == current_user.public_id,
-        )
-        .first()
-    )
-
-    if not membership:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task not found.",
-        )
-
-    # Managers and above can access project tasks.
-    if membership.role in {
-        "manager",
-        "admin",
-        "owner",
-    }:
-        return task
-
-    # Employees/viewers can only access tasks assigned to them.
-    if task.assignee_id == current_user.id:
-        return task
-
-    # Do not reveal that another task exists.
-    raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail="Task not found.",
-    )
 
 @router.get(
     "/me",
@@ -117,6 +88,7 @@ def get_task_workspace(
     )
 
     organization = task.project.organization
+    access = UnitAccess(db, organization.public_id, current_user)
 
     units = OrganizationUnitRepository.get_for_organization(
         db,
@@ -208,6 +180,22 @@ def get_task_workspace(
             if task.assignee
             else None
         ),
+
+        reviewer=(
+            WorkspacePerson(
+                public_id=task.reviewer.public_id,
+                full_name=task.reviewer.full_name,
+            )
+            if task.reviewer
+            else None
+        ),
+        approvers=[
+            WorkspacePerson(public_id=user.public_id, full_name=user.full_name)
+            for user in TaskService.approvers(db, access.tree, task)
+        ],
+        needs_approval=task.needs_approval,
+        can_manage=access.can_manage(task.organization_unit_id),
+        can_approve=can_approve_task(access, task, current_user),
 
         tools=[],
         activity=[
