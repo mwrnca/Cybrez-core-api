@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.organization_access import has_role
 from app.core.roles import Roles
 from app.models.enums import TaskStatus
+from app.models.hotel import HotelBooking, HotelRoom, HotelRoomType
 from app.models.invitation import Invitation
 from app.models.membership import Membership
 from app.models.organization import Organization
@@ -38,8 +39,37 @@ def _school_numbers(db, organization, membership, user, today) -> list[dict]:
     return [_number("classes_today", "Classes today", classes.count())]
 
 
+def _hotel_numbers(db, organization, membership, user, today) -> list[dict]:
+    bookings = db.query(HotelBooking).filter(
+        HotelBooking.organization_id == organization.public_id
+    )
+    to_prepare = db.query(HotelRoom).filter(
+        HotelRoom.organization_id == organization.public_id,
+        HotelRoom.housekeeping_status != "ready",
+    )
+    return [
+        _number(
+            "rooms_booked",
+            "Rooms booked tonight",
+            bookings.filter(
+                HotelBooking.status.in_(["booked", "checked_in"]),
+                HotelBooking.check_in <= today,
+                HotelBooking.check_out > today,
+            ).count(),
+        ),
+        _number(
+            "arrivals_today",
+            "Arrivals today",
+            bookings.filter(
+                HotelBooking.status == "booked", HotelBooking.check_in == today
+            ).count(),
+        ),
+        _number("rooms_to_prepare", "Rooms to prepare", to_prepare.count()),
+    ]
+
+
 # Each organization type can add its own numbers.
-TYPE_NUMBERS = {"school": _school_numbers}
+TYPE_NUMBERS = {"school": _school_numbers, "hotel": _hotel_numbers}
 
 
 def _exists(db: Session, model, organization: Organization) -> bool:
@@ -57,6 +87,11 @@ TYPE_SETUP_STEPS = {
         ("room", "Add a classroom", SchoolRoom, "school"),
         ("course", "Add a course", SchoolCourse, "school"),
         ("class", "Add a class to the timetable", SchoolSchedule, "school"),
+    ],
+    "hotel": [
+        ("room_type", "Add a room type", HotelRoomType, "hotel"),
+        ("room", "Add a room", HotelRoom, "hotel"),
+        ("booking", "Make your first booking", HotelBooking, "hotel"),
     ],
 }
 

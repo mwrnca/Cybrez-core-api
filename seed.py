@@ -46,6 +46,8 @@ from app.models import (
     Task,
     User,
 )
+from app.models.hotel import HotelBooking, HotelOrder, HotelRoom, HotelRoomType
+from app.models.shared_core import Announcement, OrganizationEvent
 from app.models.enums import (
     OrganizationType,
     PersonaType,
@@ -418,13 +420,13 @@ def render_seed_data_markdown() -> str:
             "## Seeded feature coverage",
             "",
             "- Accounts and profiles; multiple organization memberships; all five organization roles.",
-            "- General, school, hotel, and logistics organizations. Hotel and logistics currently use only the shared core; their specialized modules are not implemented.",
+            "- General, school, hotel, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet.",
             "- Organization units, projects and tasks with varied statuses/priorities, assignees, reviewers, overdue due dates, comments, and empty project states.",
             "- Pending, accepted, and expired invitations; read and unread notifications; activity history.",
             "- Personas, public and private service offerings, directory entries, and a sample service conversation with messages.",
             "- School rooms, member-led courses, weekly classes without room/lecturer clashes, and past and upcoming events.",
             "",
-            "The frontend's AI, communities, and tools folders are not mounted application routes and have no corresponding backend persistence/API in this version, so they are not seeded. The hotel and logistics labels represent organization types only.",
+            "The frontend's AI, communities, and tools folders are not mounted application routes and have no corresponding backend persistence/API in this version, so they are not seeded.",
             "",
             "The script prints table counts before and after each run. A second run should add zero records. Authentication tests create refresh-session rows, so run count comparisons before logging in.",
         ]
@@ -1779,6 +1781,123 @@ def _seed_marketplace_and_messages(
         )
 
 
+def _seed_announcements_and_events(
+    db: Session, users: dict[int, User], organizations: dict[str, Organization]
+) -> None:
+    now = datetime.now(timezone.utc)
+    for key, owner, title, body, event, place in (
+        ("school_nairobi", 1, "Demo: Library hours", "The library closes at 18:00 this week.",
+         "Demo: Parents evening", "Main hall"),
+        ("hotel_nairobi", 8, "Demo: New breakfast time", "Breakfast now starts at 06:30.",
+         "Demo: Fire drill", "Front desk"),
+        ("logistics_nairobi", 10, "Demo: Road works", "Avoid the city centre before 10:00.",
+         "Demo: Driver meeting", "Depot"),
+    ):
+        organization = organizations[key]
+        if (
+            db.query(Announcement.id)
+            .filter(
+                Announcement.organization_id == organization.public_id,
+                Announcement.title == title,
+            )
+            .first()
+        ):
+            continue
+        author = users[owner].public_id
+        db.add_all(
+            [
+                Announcement(
+                    organization_id=organization.public_id,
+                    author_id=author,
+                    title=title,
+                    body=body,
+                ),
+                OrganizationEvent(
+                    organization_id=organization.public_id,
+                    created_by=author,
+                    title=event,
+                    place=place,
+                    starts_at=now + timedelta(days=2),
+                    ends_at=now + timedelta(days=2, hours=1),
+                ),
+            ]
+        )
+    db.commit()
+
+
+def _seed_hotel(
+    db: Session, users: dict[int, User], organizations: dict[str, Organization]
+) -> None:
+    hotel_id = organizations["hotel_nairobi"].public_id
+    if db.query(HotelRoom.id).filter(HotelRoom.organization_id == hotel_id).first():
+        return
+    types = {
+        name: HotelRoomType(organization_id=hotel_id, name=name, capacity=capacity)
+        for name, capacity in (("Single", 1), ("Double", 2), ("Family", 4))
+    }
+    db.add_all(types.values())
+    db.flush()
+    rooms = {
+        number: HotelRoom(
+            organization_id=hotel_id,
+            number=number,
+            room_type_id=types[type_name].id,
+            housekeeping_status=status,
+        )
+        for number, type_name, status in (
+            ("101", "Single", "ready"),
+            ("102", "Single", "clean"),
+            ("201", "Double", "ready"),
+            ("202", "Double", "inspect"),
+            ("203", "Double", "ready"),
+            ("301", "Family", "ready"),
+        )
+    }
+    db.add_all(rooms.values())
+    db.flush()
+
+    today = datetime.now().date()
+    bookings = {}
+    for guest, room, first, last, status in (
+        ("Demo Guest Amina", "201", -1, 2, "checked_in"),
+        ("Demo Guest Brian", "101", 0, 1, "booked"),
+        ("Demo Guest Family Mwangi", "301", 3, 7, "booked"),
+        ("Demo Guest Chloe", "102", -3, 0, "checked_out"),
+        ("Demo Guest David", "203", 1, 3, "cancelled"),
+    ):
+        bookings[guest] = HotelBooking(
+            organization_id=hotel_id,
+            room_id=rooms[room].id,
+            guest_name=guest,
+            guest_phone="+254 700 000000",
+            guests=1,
+            check_in=today + timedelta(days=first),
+            check_out=today + timedelta(days=last),
+            status=status,
+            created_by=users[8].public_id,
+        )
+    db.add_all(bookings.values())
+    db.flush()
+    guest = bookings["Demo Guest Amina"]
+    guest.checked_in_at = datetime.now(timezone.utc) - timedelta(days=1)
+    for category, details, status in (
+        ("food", "Tea and two sandwiches", "new"),
+        ("laundry", "One shirt, needed tomorrow", "in_progress"),
+        ("request", "Extra pillow", "delivered"),
+    ):
+        db.add(
+            HotelOrder(
+                organization_id=hotel_id,
+                booking_id=guest.id,
+                category=category,
+                details=details,
+                status=status,
+                created_by=users[8].public_id,
+            )
+        )
+    db.commit()
+
+
 def seed_database(db: Session) -> None:
     users = _ensure_accounts(db)
     organizations = _ensure_organizations(db, users)
@@ -1789,6 +1908,8 @@ def seed_database(db: Session) -> None:
     tasks = _seed_projects_and_tasks(db, users, organizations, academic_unit)
     _seed_invitations_and_notifications(db, users, organizations)
     _seed_marketplace_and_messages(db, users)
+    _seed_announcements_and_events(db, users, organizations)
+    _seed_hotel(db, users, organizations)
 
     first_task = tasks["Demo: Submit overdue laboratory inventory"]
     if (

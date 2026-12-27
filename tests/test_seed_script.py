@@ -9,6 +9,8 @@ from app.models.school_assignment import (
 )
 from app.models.school_course import SchoolCourse
 from app.models.school_course_enrollment import SchoolCourseEnrollment
+from app.models.hotel import HotelBooking, HotelOrder, HotelRoom
+from app.models.shared_core import Announcement
 from app.models.user import User
 import seed
 from seed import (
@@ -138,6 +140,11 @@ def test_seed_creates_a_student_assignment_and_submission(db, monkeypatch, tmp_p
     assert submission.versions[0].original_filename == (
         "environmental-science-report.txt"
     )
+    # The second run added nothing.
+    assert db.query(HotelRoom).count() == 6
+    assert db.query(HotelBooking).count() == 5
+    assert db.query(HotelOrder).count() == 3
+    assert db.query(Announcement).count() == 3
     assert db.query(SchoolAssignment).count() == 1
     assert db.query(SchoolSubmission).count() == 1
     assert db.query(SchoolSubmissionVersion).count() == 1

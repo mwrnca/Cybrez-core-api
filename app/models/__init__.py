@@ -28,6 +28,7 @@ from app.models.notification_preference import NotificationPreference
 from app.models.notification_delivery_log import NotificationDeliveryLog
 from app.models.school_integrity_report import SchoolIntegrityReport
 from app.models.school_ai_policy import SchoolAiPolicy
+from app.models.hotel import HotelBooking, HotelOrder, HotelRoom, HotelRoomType
 from app.models.shared_core import (
     Announcement,
     OrganizationEvent,
@@ -65,6 +66,10 @@ __all__ = [
     "NotificationDeliveryLog",
     "SchoolIntegrityReport",
     "SchoolAiPolicy",
+    "HotelBooking",
+    "HotelOrder",
+    "HotelRoom",
+    "HotelRoomType",
     "Announcement",
     "OrganizationEvent",
     "SetupChecklistDismissal",

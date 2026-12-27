@@ -74,12 +74,12 @@ Every account below uses the same local-only password: `CybrezDemo!2026`.
 ## Seeded feature coverage
 
 - Accounts and profiles; multiple organization memberships; all five organization roles.
-- General, school, hotel, and logistics organizations. Hotel and logistics currently use only the shared core; their specialized modules are not implemented.
+- General, school, hotel, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet.
 - Organization units, projects and tasks with varied statuses/priorities, assignees, reviewers, overdue due dates, comments, and empty project states.
 - Pending, accepted, and expired invitations; read and unread notifications; activity history.
 - Personas, public and private service offerings, directory entries, and a sample service conversation with messages.
 - School rooms, member-led courses, weekly classes without room/lecturer clashes, and past and upcoming events.
 
-The frontend's AI, communities, and tools folders are not mounted application routes and have no corresponding backend persistence/API in this version, so they are not seeded. The hotel and logistics labels represent organization types only.
+The frontend's AI, communities, and tools folders are not mounted application routes and have no corresponding backend persistence/API in this version, so they are not seeded.
 
 The script prints table counts before and after each run. A second run should add zero records. Authentication tests create refresh-session rows, so run count comparisons before logging in.
