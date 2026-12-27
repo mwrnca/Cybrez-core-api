@@ -2,6 +2,7 @@ import pytest
 
 from app.core.roles import Roles
 from app.models.enums import OrganizationType, TaskStatus, UserRole
+from app.models.project import Project
 from app.models.school_assignment import (
     SchoolAssignment,
     SchoolSubmission,
@@ -160,6 +161,8 @@ def test_seed_creates_a_student_assignment_and_submission(db, monkeypatch, tmp_p
             "Demo: Test the new route",
         ])).count() == 3
     )
+    # Their projects belong to a department, so its head can manage them.
+    assert db.query(Project).filter(Project.organization_unit_id.isnot(None)).count() == 4
     registrations = {
         status for (status,) in db.query(SchoolRegistration.status)
     }

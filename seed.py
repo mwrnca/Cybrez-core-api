@@ -2092,7 +2092,8 @@ def _seed_department_work(
     """One task that waits for the head, one still open, and a leave request."""
     project = ProjectService.create(
         db, organization, head,
-        ProjectCreate(name=project_name, unit_id=unit.public_id),
+        ProjectCreate(name=project_name),
+        unit,
     )
 
     def give(title: str, days: int) -> Task:
@@ -2234,10 +2235,8 @@ def _seed_university(
     )
     business = ProjectService.create(
         db, university, users[18],
-        ProjectCreate(
-            name="Demo: Business week",
-            unit_id=units["School of Business"].public_id,
-        ),
+        ProjectCreate(name="Demo: Business week"),
+        units["School of Business"],
     )
     TaskService.create(
         db, business, users[18],
