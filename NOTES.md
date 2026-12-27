@@ -5,27 +5,23 @@ Last updated 27 December 2026. The newest work is on the branch
 `feature/finish-and-harden`, so it has that work too. Nothing was merged into
 `main` and nothing was deployed.
 
-## Do this first
+## Database updates
 
-The database needs three new updates. They only add things; they do not delete
-data. Until you run this, **Messages, Announcements, events, files on tasks,
-Hotel and Logistics will show errors** on this branch. I tested the updates on
-throwaway databases, but did not run them on your `cybrez` database.
+Your local `cybrez` database is up to date (version `f3c7e5a9db42`, done on
+27 December 2026). On another computer, or after new code with database
+changes, run:
 
 ```powershell
 cd C:\CYBREZ\Cybrez-core-api
 .\.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
-If you have not done it yet, also stop both servers with Ctrl+C and install the
-safer package versions:
+If you see `relation "..." does not exist`, this command is usually the answer.
 
-```powershell
-cd C:\CYBREZ\Cybrez-core-api
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-cd C:\CYBREZ\cybrez-web
-npm.cmd ci
-```
+## Backups
+
+Run `.\.venv\Scripts\python.exe -m scripts.backup` often, then copy the new
+folder to a USB drive. `BACKUP.md` explains how, and how to restore.
 
 ## What works
 
@@ -202,7 +198,8 @@ window. Invite the second one as **employee**.
 
 **Hotel** (make an organization of type Hotel)
 
-7. In **Rooms**, add a type and a room. In **Bookings**, book it for tonight.
+7. In **Rooms**, add a room and its type in one form. In **Bookings**, book it
+   for tonight.
 8. Book the same room and night again. It must be refused.
 9. Check in, add a guest order, move it to Delivered, then check out. The room
    must appear under "To clean" in **Housekeeping**.
@@ -246,7 +243,7 @@ one old, harmless warning in `ThemeContext.tsx`.
 
 ## What only you can do
 
-- Run the "Do this first" steps.
+- Copy your backups to a USB drive or another computer (see `BACKUP.md`).
 - Change the local database password (see "Secrets in Git history").
 - Click through the new pages yourself before you merge.
 - Test on a real phone. I only used a phone-sized browser window. Installing the
