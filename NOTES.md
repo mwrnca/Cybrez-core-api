@@ -1,15 +1,15 @@
 # Notes
 
-Last updated 27 December 2026. The newest work is on the branch
-`feature/platform-blocks` in both repos. It was made from
-`feature/finish-and-harden`, so it has that work too. Nothing was merged into
-`main` and nothing was deployed.
+Last updated 28 December 2026. The newest work is on the branch
+`feature/org-structure` in both repos. It also has the work of
+`feature/platform-blocks`, `feature/finish-and-harden` and (website)
+`feature/marketing-site`. Nothing was merged into `main` and nothing was deployed.
 
 ## Database updates
 
-Your local `cybrez` database is up to date (version `f3c7e5a9db42`, done on
-27 December 2026). On another computer, or after new code with database
-changes, run:
+**Do this first.** The departments work has 5 new database updates. Your local
+`cybrez` database does not have them yet (it is at `f3c7e5a9db42`; the newest is
+`fc0c43b3e6c3`). Until you run this on the new branch, the app shows errors:
 
 ```powershell
 cd C:\CYBREZ\Cybrez-core-api
@@ -38,6 +38,23 @@ folder to a USB drive. `BACKUP.md` explains how, and how to restore.
   first. Only people who already have an account get an invitation.
 - **Setup checklist** for new organizations, and an **Audit log** for the owner
   and admins.
+
+### Departments and hierarchy (branch `feature/org-structure`)
+
+- **Departments in levels** (School > Department, Branch > Team), up to 6 deep.
+  A new organization starts with a list that fits its type.
+- **Positions:** head, deputy, member. A head's power covers their department
+  and everything below it, and nothing else. The role stays `employee`.
+- **Invitations** go into a department, with a position and a job title.
+- **Work:** projects and tasks belong to a department. The person hands in, the
+  head approves or returns it with a reason. The history is kept. Nobody can
+  approve their own work, except an owner who works alone.
+- **Requests** for leave, purchases and other things go to the nearest head.
+- **Students** have a record with admission number, programme, year and status.
+  Universities have programmes, semesters and course registration that the head
+  approves. Other schools have classes with a class teacher.
+- **Hotel and logistics:** the head of Housekeeping, Front Office, Dispatch or
+  Fleet leads that work without being a manager.
 
 ### Hotel (Block B)
 
@@ -81,7 +98,8 @@ folder to a USB drive. `BACKUP.md` explains how, and how to restore.
   5 seconds, not instantly.
 - Rooms, courses, classes and events in **School** have no delete button, and
   students cannot be removed from a course.
-- School timetables repeat weekly. There are no terms or holidays.
+- School timetables repeat weekly, all year or in one semester. There are no
+  holidays, exams, fees or repeated courses.
 - There are no time zones per organization. "Today" at the hotel follows the
   server's date.
 - There is no "forgot password" and no email address check at signup.
@@ -164,6 +182,20 @@ From before:
 - Tests always use the separate `cybrez_test` database and refuse any database
   without "test" in its name, because they delete all tables.
 
+Departments and students:
+
+- Organizations that existed before keep working. Their people are shown as "Not
+  in a department yet" until you place them.
+- Old tasks that had a reviewer now need approval before they are done.
+- Managers, admins and owners still act for the whole organization.
+- Comments on a task without a department stay visible to all employees.
+- A new student gets an empty record, "To be completed". The Registry fills it.
+- A student takes each course once. Repeating a course is an idea for later.
+- Existing schools must say what kind of school they are (School page). Until
+  then, lecturers can still add students to courses as before.
+- Courses students had before are kept in a semester called "Before semesters".
+- CSV import stays for the owner only.
+
 ## Test accounts I made
 
 To test signup I made three accounts in your local database. Their emails start
@@ -195,6 +227,21 @@ window. Invite the second one as **employee**.
    be refused.
 5. In **Invitations**, follow the link to import a CSV. Use a file with one good and one wrong email.
 6. Open **Audit log** as the owner. The employee must not see it.
+
+**Departments** (use four accounts: owner, Dean, lecturer, student)
+
+- **Owner:** make a School, choose University, and save the departments. Invite
+  the Dean into School of Law as **Head**, and the lecturer into Public Law.
+- **Dean:** open **Projects**, make one for School of Law, and give the lecturer
+  a task. The Dean must not be able to change School of Business.
+- **Lecturer:** open the task, press **Hand in for approval**. Then ask for leave
+  under **Requests**.
+- **Dean:** open **My department** and approve the task. Return one too, and check
+  that a reason is needed. Answer the leave request.
+- **Owner:** in **School**, add a semester with open registration, a programme,
+  its courses, and complete the student's record.
+- **Student:** open **School**, choose courses and send. The courses appear only
+  after the Dean approves.
 
 **Hotel** (make an organization of type Hotel)
 
@@ -238,7 +285,7 @@ npm.cmd run build
 npm.cmd run lint
 ```
 
-Result: 288 backend tests and 3 website tests pass. The website checks pass with
+Result: 352 backend tests and 24 website tests pass. The website checks pass with
 one old, harmless warning in `ThemeContext.tsx`.
 
 ## What only you can do
@@ -257,5 +304,5 @@ one old, harmless warning in `ThemeContext.tsx`.
   ask for them to be deleted. Nothing is deleted automatically.
 - Buy a domain, and open real hosting, database and email accounts.
 - Follow `DEPLOY_CHECKLIST.md` when you are ready.
-- Merge `feature/platform-blocks` in both repos when you are happy. It already
+- Merge `feature/org-structure` in both repos when you are happy. It already
   contains `feature/finish-and-harden`.
