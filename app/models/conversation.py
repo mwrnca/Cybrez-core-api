@@ -24,6 +24,14 @@ class Conversation(Base):
     service_offering_id: Mapped[int | None] = mapped_column(
         ForeignKey("service_offerings.id", ondelete="CASCADE"), nullable=True, index=True
     )
+    # Set for chats between two members of one organization. Both people must
+    # still be members to read it or write in it.
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.public_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     requester_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.public_id", ondelete="CASCADE"), nullable=False
     )

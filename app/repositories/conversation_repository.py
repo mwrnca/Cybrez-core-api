@@ -1,9 +1,25 @@
 from uuid import UUID
 
+from sqlalchemy import exists, or_
 from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
 from app.models.direct_message import DirectMessage
+from app.models.membership import Membership
+from app.models.organization import Organization
+
+
+def _still_allowed(user_id: UUID):
+    """Chats inside an organization close for people who are not members."""
+    return or_(
+        Conversation.organization_id.is_(None),
+        exists().where(
+            Membership.organization_id == Conversation.organization_id,
+            Membership.user_id == user_id,
+            Organization.public_id == Conversation.organization_id,
+            Organization.deleted_at.is_(None),
+        ),
+    )
 
 
 class ConversationRepository:
@@ -15,6 +31,7 @@ class ConversationRepository:
                 Conversation.public_id == public_id,
                 (Conversation.requester_user_id == user_id)
                 | (Conversation.provider_user_id == user_id),
+                _still_allowed(user_id),
             )
             .first()
         )
@@ -26,6 +43,7 @@ class ConversationRepository:
             .filter(
                 (Conversation.requester_user_id == user_id)
                 | (Conversation.provider_user_id == user_id),
+                _still_allowed(user_id),
             )
             .order_by(Conversation.updated_at.desc())
             .all()

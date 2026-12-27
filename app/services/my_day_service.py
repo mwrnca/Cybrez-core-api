@@ -10,6 +10,7 @@ from app.models.school_course import SchoolCourse
 from app.models.school_schedule import SchoolSchedule
 from app.models.task import Task
 from app.models.user import User
+from app.services.calendar_service import my_courses
 from app.services.notification_service import NotificationService
 
 
@@ -72,7 +73,7 @@ class MyDayService:
                 Membership.user_id == current_user.public_id,
                 Organization.organization_type == "school",
                 SchoolCourse.organization_id == SchoolSchedule.organization_id,
-                SchoolCourse.lecturer_id == current_user.public_id,
+                my_courses(current_user),
                 SchoolSchedule.weekday == today.weekday(),
             )
             .options(

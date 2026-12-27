@@ -5,10 +5,14 @@ from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
 from app.models.direct_message import DirectMessage
+from app.models.membership import Membership
+from app.models.notification import Notification
+from app.models.organization import Organization
 from app.models.service_offering import ServiceOffering
 from app.models.user import User
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.service_offering_repository import ServiceOfferingRepository
+from app.services.notification_service import NotificationService
 
 
 class ConversationService:
@@ -33,15 +37,56 @@ class ConversationService:
             .order_by(DirectMessage.created_at.desc(), DirectMessage.id.desc())
             .first()
         )
+        title = offering.title if offering else "Direct message"
+        if conversation.organization_id is not None:
+            title = (
+                db.query(Organization.name)
+                .filter(Organization.public_id == conversation.organization_id)
+                .scalar()
+            )
         return {
             "public_id": conversation.public_id,
             "service_offering_id": offering.public_id if offering else None,
-            "service_title": offering.title if offering else "Direct message",
+            "service_title": title,
+            "organization_id": conversation.organization_id,
             "other_user_id": other_user.public_id,
             "other_user_name": other_user.full_name,
             "last_message": last_message.body,
             "updated_at": conversation.updated_at,
         }
+
+    @staticmethod
+    def _notify_member(
+        db: Session, conversation: Conversation, sender: User
+    ) -> None:
+        """Tell the other member once, not again for every unread message."""
+        if conversation.organization_id is None:
+            return
+        other_id = (
+            conversation.provider_user_id
+            if conversation.requester_user_id == sender.public_id
+            else conversation.requester_user_id
+        )
+        recipient = db.query(User).filter(User.public_id == other_id).first()
+        already_told = (
+            db.query(Notification.id)
+            .filter(
+                Notification.user_id == recipient.id,
+                Notification.type == "direct_message",
+                Notification.reference_id == str(conversation.public_id),
+                Notification.is_read.is_(False),
+            )
+            .first()
+        )
+        if already_told is None:
+            NotificationService.create(
+                db,
+                recipient,
+                title=f"New message from {sender.full_name}"[:255],
+                message="Open Messages to read it.",
+                type="direct_message",
+                reference_id=str(conversation.public_id),
+            )
 
     @staticmethod
     def _message_response(db: Session, message: DirectMessage) -> dict:
@@ -139,6 +184,18 @@ class ConversationService:
             raise ValueError("Conversation not found")
         if not body.strip():
             raise ValueError("Message cannot be empty")
+        if conversation.organization_id is not None and (
+            db.query(Membership)
+            .filter(
+                Membership.organization_id == conversation.organization_id,
+                Membership.user_id.in_(
+                    [conversation.requester_user_id, conversation.provider_user_id]
+                ),
+            )
+            .count()
+            < 2
+        ):
+            raise ValueError("This person is no longer a member of the organization")
 
         message = DirectMessage(
             conversation_id=conversation.id,
@@ -149,6 +206,7 @@ class ConversationService:
         db.add(message)
         db.commit()
         db.refresh(message)
+        ConversationService._notify_member(db, conversation, current_user)
         return ConversationService._message_response(db, message)
 
     @staticmethod
@@ -157,6 +215,7 @@ class ConversationService:
         sender: User,
         recipient: User,
         body: str,
+        organization_id: UUID | None = None,
     ) -> dict:
         if sender.public_id == recipient.public_id:
             raise ValueError("You cannot send a direct message to yourself")
@@ -167,6 +226,7 @@ class ConversationService:
             db.query(Conversation)
             .filter(
                 Conversation.service_offering_id.is_(None),
+                Conversation.organization_id == organization_id,
                 (
                     (
                         Conversation.requester_user_id == sender.public_id
@@ -189,6 +249,7 @@ class ConversationService:
         if conversation is None:
             conversation = Conversation(
                 service_offering_id=None,
+                organization_id=organization_id,
                 requester_user_id=sender.public_id,
                 provider_user_id=recipient.public_id,
             )
@@ -204,4 +265,5 @@ class ConversationService:
         db.add(message)
         db.commit()
         db.refresh(conversation)
+        ConversationService._notify_member(db, conversation, sender)
         return ConversationService._summary(db, conversation, sender)

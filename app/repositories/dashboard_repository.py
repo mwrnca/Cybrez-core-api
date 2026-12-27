@@ -2,6 +2,7 @@ from uuid import UUID
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.roles import Roles
 from app.models.enums import TaskStatus
 from app.models.membership import Membership
 from app.models.organization import Organization
@@ -99,13 +100,21 @@ class DashboardRepository:
     ):
         organization_ids = (
             db.query(Membership.organization_id)
-            .filter(Membership.user_id == user_id)
+            .filter(
+                Membership.user_id == user_id,
+                # Students cannot open projects or tasks.
+                Membership.role != Roles.STUDENT,
+            )
             .subquery()
         )
 
         organizations = (
-            db.query(func.count(Organization.id))
-            .filter(Organization.public_id.in_(organization_ids))
+            db.query(func.count(Membership.id))
+            .join(Organization, Membership.organization_id == Organization.public_id)
+            .filter(
+                Membership.user_id == user_id,
+                Organization.deleted_at.is_(None),
+            )
             .scalar()
         )
 
@@ -184,7 +193,11 @@ class DashboardRepository:
     ):
         organization_ids = (
             db.query(Membership.organization_id)
-            .filter(Membership.user_id == user_id)
+            .filter(
+                Membership.user_id == user_id,
+                # Students cannot open projects or tasks.
+                Membership.role != Roles.STUDENT,
+            )
             .subquery()
         )
 
@@ -216,7 +229,11 @@ class DashboardRepository:
     ):
         organization_ids = (
             db.query(Membership.organization_id)
-            .filter(Membership.user_id == user_id)
+            .filter(
+                Membership.user_id == user_id,
+                # Students cannot open projects or tasks.
+                Membership.role != Roles.STUDENT,
+            )
             .subquery()
         )
 
@@ -250,7 +267,11 @@ class DashboardRepository:
     ):
         organization_ids = (
             db.query(Membership.organization_id)
-            .filter(Membership.user_id == user_id)
+            .filter(
+                Membership.user_id == user_id,
+                # Students cannot open projects or tasks.
+                Membership.role != Roles.STUDENT,
+            )
             .subquery()
         )
 

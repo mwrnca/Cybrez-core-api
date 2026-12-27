@@ -25,6 +25,7 @@ class ConversationResponse(BaseModel):
     public_id: UUID
     service_offering_id: UUID | None
     service_title: str
+    organization_id: UUID | None = None
     other_user_id: UUID
     other_user_name: str
     last_message: str

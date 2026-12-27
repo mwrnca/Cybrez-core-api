@@ -88,9 +88,9 @@ class SearchService:
             {
                 "type": "Member",
                 "public_id": str(m.public_id),
-                "title": m.full_name,
-                "subtitle": m.email,
-                "url": f"/users/{m.public_id}",
+                "title": m.user_full_name,
+                "subtitle": f"{m.user_email} · {m.organization.name}",
+                "url": f"/organizations/{m.organization_id}/members",
             }
             for m in members
         )

@@ -2,7 +2,7 @@
 
 > **LOCAL DEMO DATA ONLY.** These fictional accounts and shared demo password are for a local development database. Never reuse them in production or with real services.
 
-The seed script creates 50 fictional accounts and nine organizations (including an intentionally empty school). It fills shared-core projects, tasks, comments, workspace snapshots, organization units, invitations, notifications and preferences, stub email/push delivery logs, marketplace profiles and services, messages, and activity history, plus school rooms, courses, classes, and events. All account emails use `example.com`.
+The seed script creates 50 fictional accounts and nine organizations (including an intentionally empty school). It fills shared-core projects, tasks, comments, workspace snapshots, organization units, invitations, notifications and preferences, stub email/push delivery logs, marketplace profiles and services, messages, and activity history, plus school rooms, courses, classes, events, and an enrolled student with an assignment submission. All account emails use `example.com`.
 
 ## Run it (PowerShell)
 
@@ -55,7 +55,7 @@ Every account below uses the same local-only password: `CybrezDemo!2026`.
 | demo.user33@example.com | CybrezDemo!2026 | management account; viewer in CYBREZ Demo School Nairobi; employee in CYBREZ Demo Logistics Nairobi | CYBREZ Demo School Nairobi, CYBREZ Demo Logistics Nairobi | Test the viewer school role and cross-organization membership. |
 | demo.user34@example.com | CybrezDemo!2026 | institution account; admin in CYBREZ Demo School Nairobi; viewer in CYBREZ Demo Logistics Nairobi | CYBREZ Demo School Nairobi, CYBREZ Demo Logistics Nairobi | Test the admin school role and cross-organization membership. |
 | demo.user35@example.com | CybrezDemo!2026 | admin account; manager in CYBREZ Demo School Nairobi; admin in CYBREZ Demo Logistics Mombasa | CYBREZ Demo School Nairobi, CYBREZ Demo Logistics Mombasa | Test the manager school role and cross-organization membership. |
-| demo.user36@example.com | CybrezDemo!2026 | consumer account; manager in CYBREZ Demo Logistics Mombasa | CYBREZ Demo Logistics Mombasa | Test shared-core access, account role, and organization privacy. |
+| demo.user36@example.com | CybrezDemo!2026 | consumer account; student in CYBREZ Demo School Nairobi; manager in CYBREZ Demo Logistics Mombasa | CYBREZ Demo School Nairobi, CYBREZ Demo Logistics Mombasa | Test student courses, timetable, and private assignment submissions. |
 | demo.user37@example.com | CybrezDemo!2026 | professional account; employee in CYBREZ Demo Logistics Mombasa | CYBREZ Demo Logistics Mombasa | Test shared-core access, account role, and organization privacy. |
 | demo.user38@example.com | CybrezDemo!2026 | business account; viewer in CYBREZ Demo Logistics Mombasa | CYBREZ Demo Logistics Mombasa | Test shared-core access, account role, and organization privacy. |
 | demo.user39@example.com | CybrezDemo!2026 | employee account; admin in CYBREZ Demo Logistics Mombasa | CYBREZ Demo Logistics Mombasa | Test shared-core access, account role, and organization privacy. |

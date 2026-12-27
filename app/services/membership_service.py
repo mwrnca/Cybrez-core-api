@@ -15,12 +15,29 @@ from app.services.activity_log_service import ActivityLogService
 class MembershipService:
 
     @staticmethod
+    def _require_no_duties(db: Session, membership: Membership) -> None:
+        """Nobody can go while a course still depends on them."""
+        assigned_course = (
+            db.query(SchoolCourse)
+            .filter(
+                SchoolCourse.organization_id == membership.organization_id,
+                SchoolCourse.lecturer_id == membership.user_id,
+            )
+            .first()
+        )
+        if assigned_course is not None:
+            raise ValueError(
+                "Reassign this member's courses before removing them from the organization"
+            )
+
+    @staticmethod
     def add_member(
         db: Session,
         organization_id: UUID,
         user_id: UUID,
         role: str = Roles.VIEWER,
         granter_role: str | None = None,
+        actor: User | None = None,
     ):
         existing = MembershipRepository.get_member(
             db,
@@ -92,12 +109,12 @@ class MembershipService:
         ActivityLogService.log(
             db=db,
             organization_id=organization.id,
-            user_id=user.id,
+            user_id=(actor or user).id,
             action="member_added",
             target_type="membership",
             target_id=membership.id,
             description=(
-                f"Added user {user.public_id} as {role}"
+                f"Added {user.full_name} as {role}"
             ),
         )
 
@@ -119,6 +136,7 @@ class MembershipService:
         membership: Membership,
         role: str,
         granter_role: str | None = None,
+        actor: User | None = None,
     ):
         if membership.role == Roles.OWNER:
             raise ValueError(
@@ -189,12 +207,12 @@ class MembershipService:
         ActivityLogService.log(
             db=db,
             organization_id=organization.id,
-            user_id=user.id,
+            user_id=(actor or user).id,
             action="member_role_updated",
             target_type="membership",
             target_id=membership.id,
             description=(
-                f"Changed role to {membership.role}"
+                f"Changed {user.full_name}'s role to {membership.role}"
             ),
         )
 
@@ -204,6 +222,7 @@ class MembershipService:
     def remove_member(
         db: Session,
         membership: Membership,
+        actor: User | None = None,
     ):
         if membership.role == Roles.OWNER:
             raise ValueError(
@@ -223,18 +242,7 @@ class MembershipService:
                 "Organization not found"
             )
 
-        assigned_course = (
-            db.query(SchoolCourse)
-            .filter(
-                SchoolCourse.organization_id == membership.organization_id,
-                SchoolCourse.lecturer_id == membership.user_id,
-            )
-            .first()
-        )
-        if assigned_course is not None:
-            raise ValueError(
-                "Reassign this member's courses before removing them from the organization"
-            )
+        MembershipService._require_no_duties(db, membership)
 
         user = (
             db.query(User)
@@ -252,12 +260,12 @@ class MembershipService:
         ActivityLogService.log(
             db=db,
             organization_id=organization.id,
-            user_id=user.id,
+            user_id=(actor or user).id,
             action="member_removed",
             target_type="membership",
             target_id=membership.id,
             description=(
-                f"Removed user {user.public_id}"
+                f"Removed {user.full_name}"
             ),
         )
 
@@ -304,6 +312,8 @@ class MembershipService:
                 "User not found"
             )
 
+        MembershipService._require_no_duties(db, membership)
+
         ActivityLogService.log(
             db=db,
             organization_id=organization.id,
@@ -312,7 +322,7 @@ class MembershipService:
             target_type="membership",
             target_id=membership.id,
             description=(
-                f"User {user.public_id} "
+                f"{user.full_name} "
                 "left the organization"
             ),
         )

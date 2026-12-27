@@ -76,6 +76,7 @@ def add_member(
             user_id=data.user_id,
             role=data.role,
             granter_role=granter_membership.role,
+            actor=current_user,
         )
 
     except ValueError as e:
@@ -177,6 +178,7 @@ def update_member_role(
             membership,
             data.role,
             granter_role=granter_membership.role,
+            actor=current_user,
         )
 
     except ValueError as e:
@@ -230,6 +232,7 @@ def remove_member(
         MembershipService.remove_member(
             db,
             membership,
+            actor=current_user,
         )
 
     except ValueError as e:

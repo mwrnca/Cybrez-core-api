@@ -12,6 +12,12 @@ from app.models.task import Task
 from app.models.user import User
 
 
+def _contains(query: str) -> str:
+    """Treat % and _ as normal letters, not as "match anything"."""
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 class SearchRepository:
 
     @staticmethod
@@ -29,6 +35,7 @@ class SearchRepository:
             if level >= ROLE_HIERARCHY[minimum_role]
         ]
         return select(Membership.organization_id).where(
+            Membership.organization.has(Organization.deleted_at.is_(None)),
             Membership.user_id == user_id,
             Membership.role.in_(allowed_roles),
         )
@@ -47,8 +54,8 @@ class SearchRepository:
                 ),
                 Organization.deleted_at.is_(None),
                 or_(
-                    Organization.name.ilike(f"%{query}%"),
-                    Organization.description.ilike(f"%{query}%"),
+                    Organization.name.ilike(_contains(query), escape="\\"),
+                    Organization.description.ilike(_contains(query), escape="\\"),
                 ),
             )
             .limit(10)
@@ -69,8 +76,8 @@ class SearchRepository:
                 ),
                 Project.deleted_at.is_(None),
                 or_(
-                    Project.name.ilike(f"%{query}%"),
-                    Project.description.ilike(f"%{query}%"),
+                    Project.name.ilike(_contains(query), escape="\\"),
+                    Project.description.ilike(_contains(query), escape="\\"),
                 ),
             )
             .limit(10)
@@ -104,9 +111,10 @@ class SearchRepository:
                     ),
                 ),
                 Task.deleted_at.is_(None),
+                Project.deleted_at.is_(None),
                 or_(
-                    Task.title.ilike(f"%{query}%"),
-                    Task.description.ilike(f"%{query}%"),
+                    Task.title.ilike(_contains(query), escape="\\"),
+                    Task.description.ilike(_contains(query), escape="\\"),
                 ),
             )
             .limit(10)
@@ -128,7 +136,9 @@ class SearchRepository:
                     SearchRepository._organization_ids_for_user(user_id, Roles.EMPLOYEE)
                 ),
                 Comment.deleted_at.is_(None),
-                Comment.content.ilike(f"%{query}%"),
+                Task.deleted_at.is_(None),
+                Project.deleted_at.is_(None),
+                Comment.content.ilike(_contains(query), escape="\\"),
             )
             .limit(10)
             .all()
@@ -141,16 +151,16 @@ class SearchRepository:
         user_id: UUID,
     ):
         return (
-            db.query(User)
-            .join(Membership)
+            db.query(Membership)
+            .join(User, Membership.user_id == User.public_id)
             .filter(
                 Membership.organization_id.in_(
                     SearchRepository._organization_ids_for_user(user_id, Roles.VIEWER)
                 ),
                 User.deleted_at.is_(None),
                 or_(
-                    User.full_name.ilike(f"%{query}%"),
-                    User.email.ilike(f"%{query}%"),
+                    User.full_name.ilike(_contains(query), escape="\\"),
+                    User.email.ilike(_contains(query), escape="\\"),
                 ),
             )
             .limit(10)

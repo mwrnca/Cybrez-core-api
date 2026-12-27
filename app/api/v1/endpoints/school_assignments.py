@@ -1,7 +1,5 @@
 import mimetypes
-import zipfile
 from datetime import datetime, timezone
-from io import BytesIO
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -46,6 +44,7 @@ from app.services.ai_writing_check_service import UNRELIABLE_TOOL_NOTICE
 from app.services.file_storage import LocalFileStorage
 from app.services.notification_service import NotificationService
 from app.services.school_integrity_service import analyze_submission
+from app.services.upload_service import original_filename, validate_file
 
 router = APIRouter(
     prefix="/organizations/{organization_public_id}/school",
@@ -188,52 +187,17 @@ def _submission_status(
 
 
 def _validate_file(filename: str, data: bytes, allowed_types: list[str]) -> str:
-    normalized_name = filename.replace("\\", "/").rsplit("/", 1)[-1]
-    extension = Path(normalized_name).suffix.lower()
-    if extension not in allowed_types:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="This file type is not allowed for the assignment.",
-        )
-
-    is_valid = False
-    if extension == ".pdf":
-        is_valid = data.startswith(b"%PDF-")
-    elif extension == ".docx":
-        try:
-            with zipfile.ZipFile(BytesIO(data)) as archive:
-                unpacked_size = sum(item.file_size for item in archive.infolist())
-                if unpacked_size > MAX_UNPACKED_DOCX_BYTES:
-                    raise HTTPException(
-                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                        detail="The uploaded document is too large when unpacked.",
-                    )
-                names = set(archive.namelist())
-                is_valid = (
-                    "[Content_Types].xml" in names
-                    and "word/document.xml" in names
-                )
-        except zipfile.BadZipFile:
-            is_valid = False
-    elif extension == ".txt":
-        try:
-            data.decode("utf-8")
-            is_valid = b"\x00" not in data
-        except UnicodeDecodeError:
-            is_valid = False
-
-    if not is_valid:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="The uploaded file content does not match its file type.",
-        )
-    return extension
+    return validate_file(
+        filename,
+        data,
+        allowed_types,
+        type_error="This file type is not allowed for the assignment.",
+        max_unpacked=MAX_UNPACKED_DOCX_BYTES,
+    )
 
 
 def _original_filename(filename: str) -> str:
-    basename = filename.replace("\\", "/").rsplit("/", 1)[-1]
-    cleaned = "".join(character for character in basename if character.isprintable())
-    return cleaned[:255] or "submission"
+    return original_filename(filename, fallback="submission")
 
 
 def _submission_response(
