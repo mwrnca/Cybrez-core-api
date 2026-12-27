@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.organization_access import has_role
 from app.core.roles import Roles
 from app.models.enums import TaskStatus
+from app.models.logistics import Delivery
 from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.project import Project
@@ -115,6 +116,26 @@ class CalendarService:
                     detail=task.project.name,
                     url=f"/tasks/{task.public_id}",
                     starts_at=task.due_date,
+                )
+            )
+
+        for delivery in db.query(Delivery).filter(
+            Delivery.organization_id.in_(staff_in),
+            Delivery.driver_id == user.public_id,
+            Delivery.status.in_(["assigned", "picked_up", "in_transit"]),
+            Delivery.scheduled_start >= first,
+            Delivery.scheduled_start < last,
+        ):
+            items.append(
+                item(
+                    delivery.organization_id,
+                    kind="delivery",
+                    public_id=delivery.public_id,
+                    title=delivery.title,
+                    detail=delivery.dropoff_address,
+                    url=f"/organizations/{delivery.organization_id}/logistics",
+                    starts_at=delivery.scheduled_start,
+                    ends_at=delivery.scheduled_end,
                 )
             )
 

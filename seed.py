@@ -47,6 +47,12 @@ from app.models import (
     User,
 )
 from app.models.hotel import HotelBooking, HotelOrder, HotelRoom, HotelRoomType
+from app.models.logistics import (
+    Delivery,
+    DeliveryNote,
+    LogisticsDriver,
+    LogisticsVehicle,
+)
 from app.models.shared_core import Announcement, OrganizationEvent
 from app.models.enums import (
     OrganizationType,
@@ -420,7 +426,7 @@ def render_seed_data_markdown() -> str:
             "## Seeded feature coverage",
             "",
             "- Accounts and profiles; multiple organization memberships; all five organization roles.",
-            "- General, school, hotel, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet.",
+            "- General, school, hotel, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet. CYBREZ Demo Logistics Nairobi has vehicles, drivers and deliveries.",
             "- Organization units, projects and tasks with varied statuses/priorities, assignees, reviewers, overdue due dates, comments, and empty project states.",
             "- Pending, accepted, and expired invitations; read and unread notifications; activity history.",
             "- Personas, public and private service offerings, directory entries, and a sample service conversation with messages.",
@@ -1898,6 +1904,72 @@ def _seed_hotel(
     db.commit()
 
 
+def _seed_logistics(
+    db: Session, users: dict[int, User], organizations: dict[str, Organization]
+) -> None:
+    company_id = organizations["logistics_nairobi"].public_id
+    if (
+        db.query(LogisticsVehicle.id)
+        .filter(LogisticsVehicle.organization_id == company_id)
+        .first()
+    ):
+        return
+    vehicles = [
+        LogisticsVehicle(organization_id=company_id, name=name, plate=plate, is_active=used)
+        for name, plate, used in (
+            ("Demo white van", "KDA 101A", True),
+            ("Demo motorbike", "KMF 202B", True),
+            ("Demo old truck", "KCA 303C", False),
+        )
+    ]
+    db.add_all(vehicles)
+    # User 33 is an employee and user 4 a manager in this organization.
+    db.add_all(
+        LogisticsDriver(organization_id=company_id, user_id=users[index].public_id)
+        for index in (33, 4)
+    )
+    db.flush()
+
+    now = datetime.now(timezone.utc)
+    first = None
+    for title, place, hours, status, driver, vehicle, reason in (
+        ("Demo: Office chairs", "Westlands", -1, "in_transit", 33, 0, None),
+        ("Demo: Medicine box", "Karen", 3, "assigned", 33, 0, None),
+        ("Demo: Documents", "Upper Hill", 1, "assigned", 4, 1, None),
+        ("Demo: Shop shelves", "Thika Road", 24, "pending", None, None, None),
+        ("Demo: Printer paper", "Industrial Area", -24, "failed", 4, 1, "Shop was closed"),
+    ):
+        delivery = Delivery(
+            organization_id=company_id,
+            title=title,
+            pickup_address="CYBREZ demo depot, Nairobi",
+            dropoff_address=f"{place}, Nairobi",
+            recipient_name="Demo Recipient",
+            recipient_phone="+254 700 000000",
+            scheduled_start=now + timedelta(hours=hours),
+            scheduled_end=now + timedelta(hours=hours + 2),
+            status=status,
+            driver_id=users[driver].public_id if driver else None,
+            vehicle_id=vehicles[vehicle].id if vehicle is not None else None,
+            failure_reason=reason,
+            picked_up_at=now if status == "in_transit" else None,
+            finished_at=now - timedelta(hours=22) if status == "failed" else None,
+            created_by=users[10].public_id,
+        )
+        db.add(delivery)
+        first = first or delivery
+    db.flush()
+    db.add(
+        DeliveryNote(
+            organization_id=company_id,
+            delivery_id=first.id,
+            author_id=users[33].public_id,
+            body="Use the back entrance.",
+        )
+    )
+    db.commit()
+
+
 def seed_database(db: Session) -> None:
     users = _ensure_accounts(db)
     organizations = _ensure_organizations(db, users)
@@ -1910,6 +1982,7 @@ def seed_database(db: Session) -> None:
     _seed_marketplace_and_messages(db, users)
     _seed_announcements_and_events(db, users, organizations)
     _seed_hotel(db, users, organizations)
+    _seed_logistics(db, users, organizations)
 
     first_task = tasks["Demo: Submit overdue laboratory inventory"]
     if (

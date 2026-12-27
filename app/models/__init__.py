@@ -29,6 +29,12 @@ from app.models.notification_delivery_log import NotificationDeliveryLog
 from app.models.school_integrity_report import SchoolIntegrityReport
 from app.models.school_ai_policy import SchoolAiPolicy
 from app.models.hotel import HotelBooking, HotelOrder, HotelRoom, HotelRoomType
+from app.models.logistics import (
+    Delivery,
+    DeliveryNote,
+    LogisticsDriver,
+    LogisticsVehicle,
+)
 from app.models.shared_core import (
     Announcement,
     OrganizationEvent,
@@ -70,6 +76,10 @@ __all__ = [
     "HotelOrder",
     "HotelRoom",
     "HotelRoomType",
+    "Delivery",
+    "DeliveryNote",
+    "LogisticsDriver",
+    "LogisticsVehicle",
     "Announcement",
     "OrganizationEvent",
     "SetupChecklistDismissal",

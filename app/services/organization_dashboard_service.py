@@ -8,6 +8,7 @@ from app.core.roles import Roles
 from app.models.enums import TaskStatus
 from app.models.hotel import HotelBooking, HotelRoom, HotelRoomType
 from app.models.invitation import Invitation
+from app.models.logistics import Delivery, LogisticsDriver, LogisticsVehicle
 from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.project import Project
@@ -68,8 +69,34 @@ def _hotel_numbers(db, organization, membership, user, today) -> list[dict]:
     ]
 
 
+def _logistics_numbers(db, organization, membership, user, today) -> list[dict]:
+    deliveries = db.query(Delivery).filter(
+        Delivery.organization_id == organization.public_id
+    )
+    if not has_role(membership, Roles.MANAGER):
+        deliveries = deliveries.filter(Delivery.driver_id == user.public_id)
+
+    def count(*statuses: str) -> int:
+        return deliveries.filter(Delivery.status.in_(statuses)).count()
+
+    return [
+        _number(
+            "deliveries_in_progress",
+            "Deliveries in progress",
+            count("picked_up", "in_transit"),
+        ),
+        _number(
+            "deliveries_to_start", "Deliveries to start", count("pending", "assigned")
+        ),
+    ]
+
+
 # Each organization type can add its own numbers.
-TYPE_NUMBERS = {"school": _school_numbers, "hotel": _hotel_numbers}
+TYPE_NUMBERS = {
+    "school": _school_numbers,
+    "hotel": _hotel_numbers,
+    "logistics": _logistics_numbers,
+}
 
 
 def _exists(db: Session, model, organization: Organization) -> bool:
@@ -92,6 +119,11 @@ TYPE_SETUP_STEPS = {
         ("room_type", "Add a room type", HotelRoomType, "hotel"),
         ("room", "Add a room", HotelRoom, "hotel"),
         ("booking", "Make your first booking", HotelBooking, "hotel"),
+    ],
+    "logistics": [
+        ("vehicle", "Add a vehicle", LogisticsVehicle, "logistics"),
+        ("driver", "Choose a driver", LogisticsDriver, "logistics"),
+        ("delivery", "Add your first delivery", Delivery, "logistics"),
     ],
 }
 

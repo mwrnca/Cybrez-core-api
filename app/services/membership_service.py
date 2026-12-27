@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.roles import Roles
 from app.core.role_hierarchy import ROLE_HIERARCHY
+from app.models.logistics import Delivery, LogisticsDriver
 from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.school_course import SchoolCourse
@@ -16,7 +17,7 @@ class MembershipService:
 
     @staticmethod
     def _require_no_duties(db: Session, membership: Membership) -> None:
-        """Nobody can go while a course still depends on them."""
+        """Nobody can go while a course or delivery still depends on them."""
         assigned_course = (
             db.query(SchoolCourse)
             .filter(
@@ -29,6 +30,24 @@ class MembershipService:
             raise ValueError(
                 "Reassign this member's courses before removing them from the organization"
             )
+        active_delivery = (
+            db.query(Delivery.id)
+            .filter(
+                Delivery.organization_id == membership.organization_id,
+                Delivery.driver_id == membership.user_id,
+                Delivery.status.in_(["assigned", "picked_up", "in_transit"]),
+            )
+            .first()
+        )
+        if active_delivery is not None:
+            raise ValueError(
+                "Give this member's deliveries to another driver first"
+            )
+        # Coming back later must not silently make them a driver again.
+        db.query(LogisticsDriver).filter(
+            LogisticsDriver.organization_id == membership.organization_id,
+            LogisticsDriver.user_id == membership.user_id,
+        ).delete()
 
     @staticmethod
     def add_member(

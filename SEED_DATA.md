@@ -74,7 +74,7 @@ Every account below uses the same local-only password: `CybrezDemo!2026`.
 ## Seeded feature coverage
 
 - Accounts and profiles; multiple organization memberships; all five organization roles.
-- General, school, hotel, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet.
+- General, school, hotel, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet. CYBREZ Demo Logistics Nairobi has vehicles, drivers and deliveries.
 - Organization units, projects and tasks with varied statuses/priorities, assignees, reviewers, overdue due dates, comments, and empty project states.
 - Pending, accepted, and expired invitations; read and unread notifications; activity history.
 - Personas, public and private service offerings, directory entries, and a sample service conversation with messages.
