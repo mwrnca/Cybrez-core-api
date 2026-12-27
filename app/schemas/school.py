@@ -63,6 +63,7 @@ class SchoolCourseEnrollmentResponse(BaseModel):
 
 class SchoolStudentDirectInviteCreate(BaseModel):
     email: EmailStr
+    unit_id: UUID | None = None
 
 
 class SchoolStudentDirectInviteResponse(BaseModel):

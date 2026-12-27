@@ -4,13 +4,19 @@ from sqlalchemy.orm import Session
 
 from app.core.roles import Roles
 from app.core.role_hierarchy import ROLE_HIERARCHY
+from app.core.unit_access import MEMBER
 from app.models.logistics import Delivery, LogisticsDriver
+from app.models.activity_log import ActivityLog
 from app.models.membership import Membership
 from app.models.organization import Organization
+from app.models.organization_unit import OrganizationUnit
 from app.models.school_course import SchoolCourse
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
 from app.services.activity_log_service import ActivityLogService
+from app.services.organization_unit_membership_service import (
+    OrganizationUnitMembershipService,
+)
 
 
 class MembershipService:
@@ -48,6 +54,9 @@ class MembershipService:
             LogisticsDriver.organization_id == membership.organization_id,
             LogisticsDriver.user_id == membership.user_id,
         ).delete()
+        OrganizationUnitMembershipService.remove_from_organization(
+            db, membership.organization_id, membership.user_id
+        )
 
     @staticmethod
     def add_member(
@@ -57,7 +66,15 @@ class MembershipService:
         role: str = Roles.VIEWER,
         granter_role: str | None = None,
         actor: User | None = None,
+        unit: OrganizationUnit | None = None,
+        position: str = MEMBER,
+        job_title: str | None = None,
+        commit: bool = True,
     ):
+        """Add someone to the organization, and to a department if given.
+
+        Both happen in the same save, or neither does.
+        """
         existing = MembershipRepository.get_member(
             db,
             organization_id,
@@ -120,22 +137,25 @@ class MembershipService:
             role=role,
         )
 
-        membership = MembershipRepository.create(
-            db,
-            membership,
+        db.add(membership)
+        db.flush()
+        db.add(
+            ActivityLog(
+                organization_id=organization.id,
+                user_id=(actor or user).id,
+                action="member_added",
+                target_type="membership",
+                target_id=membership.id,
+                description=f"Added {user.full_name} as {role}",
+            )
         )
-
-        ActivityLogService.log(
-            db=db,
-            organization_id=organization.id,
-            user_id=(actor or user).id,
-            action="member_added",
-            target_type="membership",
-            target_id=membership.id,
-            description=(
-                f"Added {user.full_name} as {role}"
-            ),
-        )
+        if unit is not None:
+            OrganizationUnitMembershipService.place(
+                db, unit, user.public_id, position, job_title, actor or user
+            )
+        if commit:
+            db.commit()
+            db.refresh(membership)
 
         return membership
 
@@ -190,6 +210,11 @@ class MembershipService:
             )
 
         membership.role = role
+        if ROLE_HIERARCHY[role] < ROLE_HIERARCHY[Roles.EMPLOYEE]:
+            # A viewer or student cannot lead a department.
+            OrganizationUnitMembershipService.drop_positions(
+                db, membership.organization_id, membership.user_id
+            )
 
         membership = MembershipRepository.update(
             db,

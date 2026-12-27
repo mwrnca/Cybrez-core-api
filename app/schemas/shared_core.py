@@ -120,6 +120,9 @@ class ImportRow(BaseModel):
     row: int
     email: str
     role: str
+    department: str
+    position: str
+    job_title: str | None
     status: Literal["ready", "invited", "error"]
     message: str
 

@@ -49,6 +49,20 @@ class OrganizationUnit(SoftDeleteMixin, Base):
         nullable=True,
     )
 
+    # What it is called on screen: a school, department, class, branch or team.
+    kind: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="department",
+        server_default="department",
+    )
+
+    # What it does, such as "housekeeping". It stays the same after a rename.
+    function: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )
+
     created_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

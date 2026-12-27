@@ -3,11 +3,16 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
+    String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -23,6 +28,24 @@ class OrganizationUnitMembership(Base):
             "organization_unit_id",
             "user_id",
             name="uq_organization_unit_user",
+        ),
+        CheckConstraint(
+            "position IN ('head', 'deputy', 'member')",
+            name="ck_organization_unit_memberships_position",
+        ),
+        # One head for each department, and one main department for each person.
+        Index(
+            "uq_organization_unit_head",
+            "organization_unit_id",
+            unique=True,
+            postgresql_where=text("position = 'head'"),
+        ),
+        Index(
+            "uq_organization_unit_main",
+            "organization_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("is_main"),
         ),
     )
 
@@ -57,6 +80,23 @@ class OrganizationUnitMembership(Base):
         ),
         nullable=False,
         index=True,
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.public_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    position: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="member", server_default="member"
+    )
+
+    job_title: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+    is_main: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
 
     created_at: Mapped[datetime] = mapped_column(

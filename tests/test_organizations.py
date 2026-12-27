@@ -283,7 +283,7 @@ def test_organization_unit_rejects_parenting_to_descendant(client):
     assert response.status_code == 400
 
 
-def test_deleting_organization_unit_reparents_children(client):
+def test_organization_unit_with_children_cannot_be_deleted(client):
     token = get_token(client)
     organization_id = create_organization(client, token)
     headers = auth_header(token)
@@ -308,14 +308,12 @@ def test_deleting_organization_unit_reparents_children(client):
         f"/api/v1/organizations/{organization_id}/units/{deleted_parent['public_id']}",
         headers=headers,
     )
-    assert delete_response.status_code == 204
+    assert delete_response.status_code == 409
+    assert "1 department under it" in delete_response.json()["detail"]
 
-    units = client.get(
-        f"/api/v1/organizations/{organization_id}/units",
-        headers=headers,
+    child_url = f"/api/v1/organizations/{organization_id}/units/{child['public_id']}"
+    assert client.delete(child_url, headers=headers).status_code == 204
+    parent_url = (
+        f"/api/v1/organizations/{organization_id}/units/{deleted_parent['public_id']}"
     )
-    assert units.status_code == 200
-    child_after_delete = next(
-        unit for unit in units.json() if unit["public_id"] == child["public_id"]
-    )
-    assert child_after_delete["parent_unit_id"] == root["public_id"]
+    assert client.delete(parent_url, headers=headers).status_code == 204

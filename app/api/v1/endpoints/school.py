@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.dependencies import get_current_user
 from app.core.roles import Roles
+from app.core.unit_access import UnitAccess, forbidden, require_unit
 from app.database.session import get_db
 from app.models.membership import Membership
 from app.models.organization import Organization
@@ -64,10 +65,16 @@ def invite_student_by_direct_message(
         organization_public_id,
         current_user,
     )
-    if membership.role not in {Roles.OWNER, Roles.ADMIN, Roles.EMPLOYEE}:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only school admins and lecturers can invite students.",
+    unit = (
+        require_unit(db, organization_public_id, data.unit_id)
+        if data.unit_id
+        else None
+    )
+    access = UnitAccess(db, organization_public_id, current_user)
+    if not access.can_admit_students(unit.id if unit else None):
+        raise forbidden(
+            "Only the school's admins, the Registry and the head of the "
+            "department can invite students."
         )
     invitee = UserRepository.get_by_email(db, str(data.email))
     if invitee is None:
@@ -80,6 +87,8 @@ def invite_student_by_direct_message(
             db,
             organization,
             InvitationCreate(email=data.email, role=Roles.STUDENT),
+            unit,
+            current_user,
         )
         invitation_link = InvitationService.get_invitation_link(invitation)
         conversation = ConversationService.start_direct_message(

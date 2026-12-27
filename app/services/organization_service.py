@@ -207,6 +207,9 @@ class OrganizationService:
         if data.organization_type is not None:
             organization.organization_type = data.organization_type.value
 
+        if data.school_level is not None:
+            organization.school_level = data.school_level
+
         organization = OrganizationRepository.update(
             db,
             organization,

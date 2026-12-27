@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.repositories.invitation_repository import InvitationRepository
 from app.repositories.organization_repository import OrganizationRepository
-from app.core.permissions import require_owner, require_role
-from app.core.roles import Roles
+from app.core.unit_access import UnitAccess, forbidden, require_unit
 from app.api.dependencies import get_current_user
 from app.database.session import get_db
+from app.models.invitation import Invitation
 from app.models.user import User
 from app.repositories.organization_repository import (
     OrganizationRepository,
@@ -14,8 +14,10 @@ from app.repositories.invitation_repository import (
     InvitationRepository,
 )
 from app.schemas.invitation import (
+    InvitationAccepted,
     InvitationCreate,
     InvitationLinkResponse,
+    InvitationPreview,
     InvitationResponse,
 )
 from app.services.invitation_service import InvitationService
@@ -30,6 +32,15 @@ router = APIRouter(
     prefix="/invitations",
     tags=["Invitations"],
 )
+
+
+def _require_inviter(db: Session, invitation: Invitation, user: User) -> None:
+    """Whoever could send this invitation may also cancel or resend it."""
+    access = UnitAccess(db, invitation.organization_id, user)
+    if not access.can_invite(
+        invitation.organization_unit_id, invitation.role, invitation.position
+    ):
+        raise forbidden("Only the owner can perform this action.")
 
 
 @router.post(
@@ -54,17 +65,17 @@ def invite_user(
             detail="Organization not found",
         )
 
-    if organization.organization_type == "school" and data.role == Roles.STUDENT:
-        require_role(
-            db,
-            organization.public_id,
-            current_user,
-            Roles.EMPLOYEE,
-        )
-    else:
-        require_owner(
-            organization,
-            current_user,
+    unit = (
+        require_unit(db, organization.public_id, data.unit_id)
+        if data.unit_id
+        else None
+    )
+    access = UnitAccess(db, organization.public_id, current_user)
+    if not access.can_invite(unit.id if unit else None, data.role, data.position):
+        raise forbidden(
+            "You can only invite people into the departments you lead."
+            if access.managed
+            else "Only the owner can perform this action."
         )
 
     try:
@@ -72,6 +83,8 @@ def invite_user(
             db,
             organization,
             data,
+            unit,
+            current_user,
         )
 
     except ValueError as e:
@@ -101,20 +114,32 @@ def list_invitations(
             detail="Organization not found",
         )
 
-    # ADMIN, not just VIEWER: invitation rows contain invitee email
-    # addresses and raw acceptance tokens, which are more sensitive
-    # than typical read-only org data.
-    require_role(
+    # Not every member: invitations show email addresses.
+    access = UnitAccess(db, organization.public_id, current_user)
+    invitations = InvitationService.list_invitations(
         db,
         organization.public_id,
-        current_user,
-        Roles.ADMIN,
     )
+    if access.is_admin:
+        return invitations
+    if not access.managed:
+        raise forbidden()
+    return [
+        invitation
+        for invitation in invitations
+        if access.can_invite(
+            invitation.organization_unit_id, invitation.role, invitation.position
+        )
+    ]
 
-    return InvitationService.list_invitations(
-        db,
-        organization.public_id,
-    )
+
+@router.get("/preview/{token}", response_model=InvitationPreview)
+def preview_invitation(token: str, db: Session = Depends(get_db)):
+    """The link itself is the secret, so this works before signing in."""
+    invitation = InvitationRepository.get_by_token(db, token)
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    return InvitationService.preview(invitation)
 
 
 @router.get(
@@ -138,27 +163,9 @@ def get_invitation_link(
         )
 
     if current_user.email.strip().casefold() != invitation.email.strip().casefold():
-        organization = OrganizationRepository.get_by_public_id(
-            db, invitation.organization_id
-        )
-        if (
-            organization is not None
-            and organization.organization_type == "school"
-            and invitation.role == Roles.STUDENT
-        ):
-            require_role(
-                db,
-                invitation.organization_id,
-                current_user,
-                Roles.EMPLOYEE,
-            )
-        else:
-            require_role(
-                db,
-                invitation.organization_id,
-                current_user,
-                Roles.ADMIN,
-            )
+        access = UnitAccess(db, invitation.organization_id, current_user)
+        if not access.is_admin:
+            _require_inviter(db, invitation, current_user)
 
     return InvitationLinkResponse(
         acceptance_url=InvitationService.get_invitation_link(invitation),
@@ -167,6 +174,7 @@ def get_invitation_link(
 
 @router.post(
     "/accept/{token}",
+    response_model=InvitationAccepted,
 )
 def accept_invitation(
     token: str,
@@ -192,6 +200,7 @@ def accept_invitation(
         )
 
     except ValueError as e:
+        db.rollback()
         raise HTTPException(
             status_code=400,
             detail=str(e),
@@ -223,15 +232,7 @@ def cancel_invitation(
             detail="Invitation not found",
         )
 
-    organization = OrganizationRepository.get_by_public_id(
-        db,
-        invitation.organization_id,
-    )
-
-    require_owner(
-        organization,
-        current_user,
-    )
+    _require_inviter(db, invitation, current_user)
 
     InvitationService.cancel(
         db,
@@ -260,15 +261,7 @@ def resend_invitation(
             detail="Invitation not found",
         )
 
-    organization = OrganizationRepository.get_by_public_id(
-       db,
-        invitation.organization_id,
-    )
-
-    require_owner(
-        organization,
-        current_user,
-    )
+    _require_inviter(db, invitation, current_user)
 
     try:
         return InvitationService.resend(

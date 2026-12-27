@@ -250,7 +250,7 @@ def test_organization_and_project_permissions_for_all_six_roles(client):
             "invite member",
             "POST",
             f"{API}/invitations/{school['id']}/invite",
-            {"email": guest["email"], "role": "viewer"},
+            {"email": guest["email"], "role": "viewer", "unit_id": unit},
             ["owner"],
         ),
         ("list invitations", "GET", f"{API}/invitations/{school['id']}", None, admins),

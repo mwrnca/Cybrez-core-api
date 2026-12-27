@@ -470,7 +470,11 @@ def import_members(
     current_user: User = Depends(get_current_user),
 ):
     organization, result = _run_import(
-        db, organization_id, file, current_user, MemberImportService.run
+        db,
+        organization_id,
+        file,
+        current_user,
+        lambda *args: MemberImportService.run(*args, current_user),
     )
     if result["invited"]:
         ActivityLogService.log(

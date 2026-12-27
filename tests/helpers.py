@@ -50,9 +50,9 @@ class Team:
         for role in roles:
             self.add(role, make_user(client, f"{prefix}{role}"), role)
 
-    def add(self, key, user, role):
+    def add(self, key, user, role, **values):
         self.users[key] = user
-        ok(self.call("owner", "post", "/members", json={"user_id": user["id"], "role": role}))
+        ok(self.call("owner", "post", "/members", json={"user_id": user["id"], "role": role, **values}))
 
     def call(self, who, method, path="", **kwargs):
         """``path`` starts at the organization, unless it starts with /api."""

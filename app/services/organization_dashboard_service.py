@@ -10,6 +10,7 @@ from app.models.hotel import HotelBooking, HotelRoom, HotelRoomType
 from app.models.invitation import Invitation
 from app.models.logistics import Delivery, LogisticsDriver, LogisticsVehicle
 from app.models.membership import Membership
+from app.models.organization_unit import OrganizationUnit
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.school_course import SchoolCourse
@@ -102,7 +103,10 @@ TYPE_NUMBERS = {
 def _exists(db: Session, model, organization: Organization) -> bool:
     return (
         db.query(model.id)
-        .filter(model.organization_id == organization.public_id)
+        .filter(
+            model.organization_id == organization.public_id,
+            *([model.deleted_at.is_(None)] if hasattr(model, "deleted_at") else []),
+        )
         .first()
         is not None
     )
@@ -207,6 +211,12 @@ class OrganizationDashboardService:
         )
         steps = [
             ("description", "Describe your organization", bool(organization.description), base),
+            (
+                "departments",
+                "Set up your departments",
+                _exists(db, OrganizationUnit, organization),
+                f"{base}/units",
+            ),
             (
                 "members",
                 "Invite your first member",

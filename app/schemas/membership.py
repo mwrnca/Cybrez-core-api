@@ -7,6 +7,7 @@ from pydantic import (
 )
 
 from app.core.roles import Roles
+from app.schemas.organization_unit_membership import JobTitle, Position
 
 
 class MembershipBase(BaseModel):
@@ -15,6 +16,9 @@ class MembershipBase(BaseModel):
 
 class MembershipCreate(MembershipBase):
     user_id: UUID
+    unit_id: UUID | None = None
+    position: Position = "member"
+    job_title: JobTitle | None = None
 
 
 class MembershipRoleUpdate(BaseModel):

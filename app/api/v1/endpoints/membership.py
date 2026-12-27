@@ -14,6 +14,7 @@ from app.core.permissions import (
     require_role,
 )
 from app.core.roles import Roles
+from app.core.unit_access import LEADERS, UnitAccess, forbidden, require_unit
 from app.database.session import get_db
 from app.models.user import User
 from app.repositories.membership_repository import (
@@ -27,6 +28,7 @@ from app.schemas.membership import (
     MembershipResponse,
     MembershipRoleUpdate,
 )
+from app.services.invitation_service import InvitationService
 from app.services.membership_service import (
     MembershipService,
 )
@@ -69,7 +71,20 @@ def add_member(
         Roles.MANAGER,
     )
 
+    unit = (
+        require_unit(db, organization.public_id, data.unit_id)
+        if data.unit_id
+        else None
+    )
+    if data.position in LEADERS and unit is not None:
+        access = UnitAccess(db, organization.public_id, current_user)
+        if not access.can_appoint(unit.id):
+            raise forbidden(f"You cannot choose who leads {unit.name}.")
+
     try:
+        InvitationService.require_department(
+            db, organization.public_id, unit, data.role, data.position
+        )
         return MembershipService.add_member(
             db=db,
             organization_id=organization.public_id,
@@ -77,9 +92,13 @@ def add_member(
             role=data.role,
             granter_role=granter_membership.role,
             actor=current_user,
+            unit=unit,
+            position=data.position,
+            job_title=data.job_title,
         )
 
     except ValueError as e:
+        db.rollback()
         raise HTTPException(
             status_code=400,
             detail=str(e),

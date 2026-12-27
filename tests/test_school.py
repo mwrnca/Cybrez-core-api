@@ -607,7 +607,7 @@ def test_students_cannot_manage_school_resources_or_enroll_others(client):
     assert denied_enrollment.status_code == 403
 
 
-def test_school_lecturer_can_invite_student_and_share_acceptance_link(client):
+def test_admins_admit_students_and_ordinary_lecturers_do_not(client):
     owner = register_user(client, "owner@example.com", "Owner")
     owner_token = login(client, owner["email"])
     organization_id = create_school(client, owner_token)
@@ -626,11 +626,18 @@ def test_school_lecturer_can_invite_student_and_share_acceptance_link(client):
         json={"email": student["email"], "role": "student"},
         headers=auth_header(lecturer_token),
     )
-    assert invitation.status_code == 200, invitation.text
-    link = client.get(
-        f"/api/v1/invitations/{invitation.json()['public_id']}/link",
-        headers=auth_header(lecturer_token),
+    assert invitation.status_code == 403, invitation.text
+    invitation = client.post(
+        f"/api/v1/invitations/{organization_id}/invite",
+        json={"email": student["email"], "role": "student"},
+        headers=auth_header(owner_token),
     )
+    assert invitation.status_code == 200, invitation.text
+    link_url = f"/api/v1/invitations/{invitation.json()['public_id']}/link"
+    assert (
+        client.get(link_url, headers=auth_header(lecturer_token)).status_code == 403
+    )
+    link = client.get(link_url, headers=auth_header(owner_token))
     assert link.status_code == 200, link.text
     token = link.json()["acceptance_url"].rsplit("/", 1)[-1]
 

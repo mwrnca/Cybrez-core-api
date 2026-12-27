@@ -77,6 +77,13 @@ class Organization(SoftDeleteMixin, Base):
         nullable=False,
     )
 
+    # Schools only: "higher" (university, college) or "basic" (primary,
+    # secondary). Empty means nobody has said yet.
+    school_level: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey(

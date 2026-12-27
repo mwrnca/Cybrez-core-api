@@ -1581,6 +1581,14 @@ def _seed_invitations_and_notifications(
             db,
             school,
             InvitationCreate(email=pending_user.email, role=Roles.VIEWER),
+            unit=db.query(OrganizationUnit)
+            .filter(
+                OrganizationUnit.organization_id == school.public_id,
+                OrganizationUnit.deleted_at.is_(None),
+            )
+            .order_by(OrganizationUnit.id)
+            .first(),
+            invited_by=db.query(User).filter(User.public_id == school.owner_id).one(),
         )
 
     accepted_user = users[48]

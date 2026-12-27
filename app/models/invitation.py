@@ -57,6 +57,31 @@ class Invitation(Base):
         nullable=False,
     )
 
+    # Where the person will work. Empty for old invitations.
+    organization_unit_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organization_units.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    position: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="member",
+        server_default="member",
+    )
+
+    job_title: Mapped[str | None] = mapped_column(
+        String(120),
+        nullable=True,
+    )
+
+    invited_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.public_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
     token: Mapped[str] = mapped_column(
         String(255),
         unique=True,
@@ -84,3 +109,19 @@ class Invitation(Base):
         "Organization",
         back_populates="invitations",
     )
+
+    organization_unit = relationship("OrganizationUnit")
+
+    invited_by = relationship("User", foreign_keys=[invited_by_id])
+
+    @property
+    def unit_id(self):
+        return self.organization_unit.public_id if self.organization_unit else None
+
+    @property
+    def unit_name(self):
+        return self.organization_unit.name if self.organization_unit else None
+
+    @property
+    def invited_by_name(self):
+        return self.invited_by.full_name if self.invited_by else None
