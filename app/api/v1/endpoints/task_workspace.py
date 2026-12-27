@@ -196,6 +196,8 @@ def get_task_workspace(
         needs_approval=task.needs_approval,
         can_manage=access.can_manage(task.organization_unit_id),
         can_approve=can_approve_task(access, task, current_user),
+        result=task.result,
+        reviewer_feedback=task.reviewer_feedback,
 
         tools=[],
         activity=[

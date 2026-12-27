@@ -152,7 +152,7 @@ class OrganizationUnitMembershipService:
             .first()
         )
         if unit is None:
-            raise ValueError("Organization unit not found")
+            raise ValueError("Department not found")
         placed = OrganizationUnitMembershipService.place(
             db, unit, user_public_id, position, job_title, actor
         )

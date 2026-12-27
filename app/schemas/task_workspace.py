@@ -53,6 +53,9 @@ class TaskWorkspaceResponse(BaseModel):
     needs_approval: bool = False
     can_manage: bool = False
     can_approve: bool = False
+    # What was handed in, and why it was returned.
+    result: str | None = None
+    reviewer_feedback: str | None = None
 
     tools: list[dict]
     activity: list[dict]

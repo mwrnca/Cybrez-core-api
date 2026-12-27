@@ -1,7 +1,7 @@
 import pytest
 
 from app.core.roles import Roles
-from app.models.enums import OrganizationType, UserRole
+from app.models.enums import OrganizationType, TaskStatus, UserRole
 from app.models.school_assignment import (
     SchoolAssignment,
     SchoolSubmission,
@@ -11,7 +11,10 @@ from app.models.school_course import SchoolCourse
 from app.models.school_course_enrollment import SchoolCourseEnrollment
 from app.models.hotel import HotelBooking, HotelOrder, HotelRoom
 from app.models.logistics import Delivery, LogisticsVehicle
+from app.models.school_student import SchoolRegistration
 from app.models.shared_core import Announcement
+from app.models.staff_request import StaffRequest
+from app.models.task import Task
 from app.models.user import User
 import seed
 from seed import (
@@ -147,6 +150,20 @@ def test_seed_creates_a_student_assignment_and_submission(db, monkeypatch, tmp_p
     assert db.query(HotelOrder).count() == 3
     assert db.query(LogisticsVehicle).count() == 3
     assert db.query(Delivery).count() == 5
+    # A task and a request wait in the university, the hotel and logistics.
+    assert db.query(StaffRequest).filter_by(status="waiting").count() == 4
+    assert (
+        db.query(Task).filter_by(status=TaskStatus.review)
+        .filter(Task.title.in_([
+            "Demo: Update the reading list",
+            "Demo: Check the group booking",
+            "Demo: Test the new route",
+        ])).count() == 3
+    )
+    registrations = {
+        status for (status,) in db.query(SchoolRegistration.status)
+    }
+    assert registrations == {"submitted", "approved"}
     assert db.query(Announcement).count() == 3
     assert db.query(SchoolAssignment).count() == 1
     assert db.query(SchoolSubmission).count() == 1

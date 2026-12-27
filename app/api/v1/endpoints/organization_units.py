@@ -61,7 +61,7 @@ def _access(db: Session, organization_id: UUID, user: User) -> UnitAccess:
 
 def _require_admin(access: UnitAccess) -> None:
     if not access.is_admin:
-        raise forbidden("You do not have permission to manage organization units.")
+        raise forbidden("You do not have permission to change the departments.")
 
 
 def _describe(
@@ -381,7 +381,7 @@ def add_unit_member(
     access = _access(db, organization_public_id, current_user)
     unit = require_unit(db, organization_public_id, unit_public_id)
     if not access.can_manage(unit.id):
-        raise forbidden("You do not have permission to assign members to units.")
+        raise forbidden("You do not have permission to add people to this department.")
     if data.position in LEADERS and not access.can_appoint(unit.id):
         raise forbidden(f"You cannot choose who leads {unit.name}.")
     if not access.org_wide:
@@ -487,7 +487,7 @@ def remove_unit_member(
     access = _access(db, organization_public_id, current_user)
     unit = require_unit(db, organization_public_id, unit_public_id)
     if not access.can_manage(unit.id):
-        raise forbidden("You do not have permission to manage unit members.")
+        raise forbidden("You do not have permission to change who is in this department.")
     placed = _require_placed(db, unit, user_id)
     if placed.position in LEADERS and not access.can_appoint(unit.id):
         raise forbidden(f"You cannot choose who leads {unit.name}.")

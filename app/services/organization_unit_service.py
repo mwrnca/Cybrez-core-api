@@ -98,7 +98,7 @@ class OrganizationUnitService:
                 tree = UnitTree(db, unit.organization_id)
                 if parent and unit.id in tree.chain(parent.id):
                     raise ValueError(
-                        "A unit cannot be moved beneath one of its descendants."
+                        "A department cannot be moved under itself."
                     )
                 OrganizationUnitService._check_depth(
                     tree,

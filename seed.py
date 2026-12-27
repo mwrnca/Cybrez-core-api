@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Iterable
 
@@ -53,6 +54,11 @@ from app.models.logistics import (
     LogisticsDriver,
     LogisticsVehicle,
 )
+from app.models.school_student import (
+    SchoolProgramme,
+    SchoolProgrammeCourse,
+    SchoolTerm,
+)
 from app.models.shared_core import Announcement, OrganizationEvent
 from app.models.enums import (
     OrganizationType,
@@ -64,6 +70,7 @@ from app.models.enums import (
 from app.schemas.comment import CommentCreate
 from app.schemas.invitation import InvitationCreate
 from app.schemas.organization import OrganizationCreate
+from app.schemas.organization_unit import OrganizationUnitSetupItem
 from app.schemas.persona import PersonaCreate
 from app.schemas.project import (
     ProjectCompleteRequest,
@@ -71,6 +78,7 @@ from app.schemas.project import (
     ProjectWorkspaceSnapshotEntry,
 )
 from app.schemas.service_offering import ServiceOfferingCreate
+from app.schemas.staff_request import StaffRequestCreate
 from app.schemas.task import TaskCreate
 from app.services.activity_log_service import ActivityLogService
 from app.services.auth_service import AuthService
@@ -84,9 +92,12 @@ from app.services.organization_service import OrganizationService
 from app.services.organization_unit_membership_service import (
     OrganizationUnitMembershipService,
 )
+from app.services.organization_unit_service import OrganizationUnitService
 from app.services.persona_service import PersonaService
 from app.services.project_service import ProjectService
+from app.services.school_student_service import SchoolStudentService, local_today
 from app.services.service_offering_service import ServiceOfferingService
+from app.services.staff_request_service import StaffRequestService
 from app.services.task_service import TaskService
 from app.schemas.user import UserCreate
 
@@ -154,6 +165,15 @@ ORGANIZATION_SPECS = (
         "directory_visible": False,
     },
     {
+        "key": "university",
+        "name": "CYBREZ Demo University",
+        "type": OrganizationType.SCHOOL.value,
+        "owner": 14,
+        "members": (15, 16, 17, 18, 19, 20, 21, 23, 40, 41, 42, 43),
+        "description": "A fictional university with schools, a Registry and students who register for courses.",
+        "directory_visible": True,
+    },
+    {
         "key": "hotel_nairobi",
         "name": "CYBREZ Demo Hotel Nairobi",
         "type": OrganizationType.HOTEL.value,
@@ -176,7 +196,7 @@ ORGANIZATION_SPECS = (
         "name": "CYBREZ Demo Logistics Nairobi",
         "type": OrganizationType.LOGISTICS.value,
         "owner": 10,
-        "members": (2, 3, 4, 6, 8, 30, 31, 32, 33, 34),
+        "members": (2, 3, 4, 6, 8, 25, 29, 30, 31, 32, 33, 34),
         "description": "A fictional Nairobi logistics workspace using shared projects and tasks.",
         "directory_visible": True,
     },
@@ -218,6 +238,23 @@ _MAIN_SCHOOL_ROLES = {
     36: Roles.STUDENT,
 }
 
+# People who lead a department are employees of the organization.
+_UNIVERSITY_ROLES = {
+    14: Roles.OWNER,
+    15: Roles.EMPLOYEE,  # Dean of Law
+    16: Roles.EMPLOYEE,  # Head of Public Law
+    17: Roles.EMPLOYEE,  # Law lecturer
+    18: Roles.EMPLOYEE,  # Dean of Business
+    19: Roles.EMPLOYEE,  # Business lecturer
+    20: Roles.EMPLOYEE,  # Registrar
+    21: Roles.ADMIN,
+    23: Roles.EMPLOYEE,  # not in a department yet
+    40: Roles.STUDENT,
+    41: Roles.STUDENT,
+    42: Roles.STUDENT,
+    43: Roles.STUDENT,
+}
+
 _DEMO_INVITATIONS = {
     48: {"status": "accepted", "role": Roles.EMPLOYEE},
     49: {"status": "pending", "role": Roles.VIEWER},
@@ -230,6 +267,8 @@ def _membership_role(organization_key: str, account_index: int, owner_index: int
         return Roles.OWNER
     if organization_key == "school_nairobi" and account_index in _MAIN_SCHOOL_ROLES:
         return _MAIN_SCHOOL_ROLES[account_index]
+    if organization_key == "university":
+        return _UNIVERSITY_ROLES[account_index]
     return _MEMBERSHIP_ROLE_CYCLE[(account_index + len(organization_key)) % len(_MEMBERSHIP_ROLE_CYCLE)]
 
 
@@ -287,6 +326,32 @@ def build_account_manifest() -> list[dict[str, object]]:
             purpose = "Test employee task work, My Day reminders, push stub preferences, and lecturer timetable visibility."
         elif index == 5:
             purpose = "Test viewer read-only access and an empty personal timetable."
+        elif index == 14:
+            purpose = "Test the owner of CYBREZ Demo University: departments, heads and people without a department."
+        elif index == 15:
+            purpose = "Test the Dean of Law: a task to approve, one to allocate, a purchase request and a course registration."
+        elif index == 16:
+            purpose = "Test the Head of Public Law: a lecturer's leave request waits for an answer."
+        elif index == 17:
+            purpose = "Test a law lecturer: own tasks, own courses and a request that is waiting."
+        elif index == 18:
+            purpose = "Test the Dean of Business, who has no power over the School of Law."
+        elif index == 20:
+            purpose = "Test the Registrar: admit students, complete a record and set semesters."
+        elif index == 40:
+            purpose = "Test a law student whose registration waits for approval."
+        elif index == 41:
+            purpose = "Test a law student with courses, classes today and a semester."
+        elif index == 42:
+            purpose = "Test a law student who can register for courses now."
+        elif index == 43:
+            purpose = "Test a student whose record is still to be completed."
+        elif index == 21:
+            purpose = "Test an admin of the university and the head of Front Office in the Nairobi hotel."
+        elif index == 25:
+            purpose = "Test the head of Dispatch in the Nairobi logistics company."
+        elif index == 29:
+            purpose = "Test the head of Fleet in the Nairobi logistics company."
         elif index == 36:
             purpose = "Test student courses, timetable, and private assignment submissions."
         elif index == 48:
@@ -427,7 +492,8 @@ def render_seed_data_markdown() -> str:
             "",
             "- Accounts and profiles; multiple organization memberships; all five organization roles.",
             "- General, school, hotel, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet. CYBREZ Demo Logistics Nairobi has vehicles, drivers and deliveries.",
-            "- Organization units, projects and tasks with varied statuses/priorities, assignees, reviewers, overdue due dates, comments, and empty project states.",
+            "- CYBREZ Demo University has schools, departments, a Registry, programmes, semesters, courses and four students. The Nairobi hotel and logistics company have departments with heads. All three have a task that waits for approval and a request that waits for an answer.",
+            "- Departments, projects and tasks with varied statuses/priorities, assignees, reviewers, overdue due dates, comments, and empty project states.",
             "- Pending, accepted, and expired invitations; read and unread notifications; activity history.",
             "- Personas, public and private service offerings, directory entries, and a sample service conversation with messages.",
             "- School rooms, member-led courses, weekly classes without room/lecturer clashes, and past and upcoming events.",
@@ -1978,6 +2044,265 @@ def _seed_logistics(
     db.commit()
 
 
+def _seed_structure(
+    db: Session,
+    owner: User,
+    organization: Organization,
+    items: list[dict],
+    people: Iterable[tuple[str, User, str, str]],
+    school_level: str | None = None,
+) -> dict[str, OrganizationUnit] | None:
+    """Departments with people in them. None when they are already there."""
+    company_id = organization.public_id
+    if (
+        db.query(OrganizationUnit.id)
+        .filter(OrganizationUnit.organization_id == company_id)
+        .first()
+    ):
+        return None
+    units = {
+        unit.name: unit
+        for unit in OrganizationUnitService.create(
+            db,
+            company_id,
+            owner,
+            [OrganizationUnitSetupItem(**item) for item in items],
+            school_level=school_level,
+            first_time=True,
+        )
+    }
+    for name, user, position, job_title in people:
+        OrganizationUnitMembershipService.add_member(
+            db, company_id, units[name].public_id, user.public_id,
+            position, job_title, owner,
+        )
+    return units
+
+
+def _seed_department_work(
+    db: Session,
+    organization: Organization,
+    head: User,
+    worker: User,
+    unit: OrganizationUnit,
+    project_name: str,
+    submitted: tuple[str, str],
+    open_task: str,
+) -> Project:
+    """One task that waits for the head, one still open, and a leave request."""
+    project = ProjectService.create(
+        db, organization, head,
+        ProjectCreate(name=project_name, unit_id=unit.public_id),
+    )
+
+    def give(title: str, days: int) -> Task:
+        return TaskService.create(
+            db, project, head,
+            TaskCreate(
+                title=title,
+                status=TaskStatus.todo,
+                priority=TaskPriority.medium,
+                assignee_id=worker.public_id,
+                organization_unit_id=unit.public_id,
+                due_date=datetime.now(timezone.utc) + timedelta(days=days),
+            ),
+        )
+
+    TaskService.submit_result(db, give(submitted[0], 2), worker, submitted[1])
+    give(open_task, -1)
+    today = local_today()
+    StaffRequestService.create(
+        db, organization.public_id, worker,
+        StaffRequestCreate(
+            kind="leave",
+            title="Demo: Family visit",
+            starts_on=today + timedelta(days=10),
+            ends_on=today + timedelta(days=12),
+        ),
+    )
+    return project
+
+
+def _seed_university(
+    db: Session, users: dict[int, User], organizations: dict[str, Organization]
+) -> None:
+    university = organizations["university"]
+    school_id = university.public_id
+    units = _seed_structure(
+        db, users[14], university,
+        [
+            {
+                "name": "School of Law", "kind": "school",
+                "children": [{"name": "Public Law"}, {"name": "Private Law"}],
+            },
+            {
+                "name": "School of Business", "kind": "school",
+                "children": [{"name": "Accounting and Finance"}],
+            },
+            {"name": "Registry", "function": "registry"},
+            {"name": "Finance"},
+            {"name": "Library"},
+        ],
+        [
+            ("School of Law", users[15], "head", "Dean of Law"),
+            ("Public Law", users[16], "head", "Head of Public Law"),
+            ("Public Law", users[17], "member", "Lecturer"),
+            ("School of Business", users[18], "head", "Dean of Business"),
+            ("School of Business", users[19], "member", "Lecturer"),
+            ("Registry", users[20], "head", "Registrar"),
+        ],
+        school_level="higher",
+    )
+    if units is None:
+        return
+    law = units["School of Law"]
+
+    today = local_today()
+    term = SchoolTerm(
+        organization_id=school_id, name="Semester 1", number=1,
+        starts_on=today - timedelta(days=14), ends_on=today + timedelta(days=90),
+        registration_opens_on=today - timedelta(days=14),
+        registration_closes_on=today + timedelta(days=30),
+    )
+    programme = SchoolProgramme(
+        organization_id=school_id, name="Bachelor of Laws", years=4, unit_id=law.id
+    )
+    db.add_all([term, programme])
+    db.flush()
+    courses = []
+    for code, name, unit, lecturer, required in (
+        ("LAW 101", "Introduction to Law", "Public Law", 17, True),
+        ("LAW 102", "Constitutional Law", "Public Law", 16, True),
+        ("LAW 103", "Legal Writing", "Private Law", 17, False),
+        ("BUS 101", "Principles of Accounting", "School of Business", 19, None),
+    ):
+        course = SchoolCourse(
+            organization_id=school_id, code=code, name=name,
+            unit_id=units[unit].id, lecturer_id=users[lecturer].public_id,
+        )
+        db.add(course)
+        db.flush()
+        courses.append(course)
+        if required is not None:
+            db.add(
+                SchoolProgrammeCourse(
+                    programme_id=programme.id, course_id=course.id,
+                    year=1, semester=1, is_required=required,
+                )
+            )
+    room = SchoolRoom(organization_id=school_id, name="Law Hall 1")
+    db.add(room)
+    db.flush()
+    for weekday in range(5):
+        db.add(
+            SchoolSchedule(
+                organization_id=school_id, course_id=courses[weekday % 2].id,
+                room_id=room.id, term_id=term.id, weekday=weekday,
+                start_time=time(9), end_time=time(11),
+            )
+        )
+    for number, index in enumerate((40, 41, 42), start=1):
+        student = SchoolStudentService.ensure(db, school_id, users[index].public_id)
+        SchoolStudentService.move_to(db, student, law)
+        student.admission_number = f"LAW/2026/{number:03d}"
+        student.programme_id, student.year, student.intake = programme.id, 1, "2026"
+    SchoolStudentService.ensure(db, school_id, users[43].public_id)
+    db.commit()
+
+    for index in (40, 41):
+        student = SchoolStudentService.get(db, school_id, users[index].public_id)
+        registration = SchoolStudentService.register(
+            db, student, [course.public_id for course in courses[:3]]
+        )
+        if index == 41:
+            SchoolStudentService.decide(db, registration, users[15], True)
+
+    _seed_department_work(
+        db, university, users[15], users[17], law, "Demo: Law curriculum review",
+        ("Demo: Update the reading list", "The new list has 12 books."),
+        "Demo: Mark the first assignment",
+    )
+    # The lecturer's request goes to the Head of Public Law, this one to the Dean.
+    StaffRequestService.create(
+        db, school_id, users[16],
+        StaffRequestCreate(
+            kind="purchase",
+            title="Demo: Ten law books",
+            details="For the Public Law shelf in the library.",
+            amount=Decimal("24000"),
+        ),
+    )
+    business = ProjectService.create(
+        db, university, users[18],
+        ProjectCreate(
+            name="Demo: Business week",
+            unit_id=units["School of Business"].public_id,
+        ),
+    )
+    TaskService.create(
+        db, business, users[18],
+        TaskCreate(
+            title="Demo: Give a talk about contracts",
+            description="The School of Business asks the School of Law for a speaker.",
+            status=TaskStatus.todo,
+            priority=TaskPriority.medium,
+            organization_unit_id=law.public_id,
+        ),
+    )
+
+
+def _seed_company_departments(
+    db: Session, users: dict[int, User], organizations: dict[str, Organization]
+) -> None:
+    hotel = organizations["hotel_nairobi"]
+    units = _seed_structure(
+        db, users[8], hotel,
+        [
+            {"name": "Front Office", "function": "front_office"},
+            {"name": "Housekeeping", "function": "housekeeping"},
+            {"name": "Food and Beverage", "function": "food_beverage"},
+            {"name": "Kitchen"},
+            {"name": "Maintenance"},
+        ],
+        [
+            ("Front Office", users[21], "head", "Front Office Manager"),
+            ("Housekeeping", users[5], "head", "Head Housekeeper"),
+            ("Front Office", users[1], "member", "Receptionist"),
+            ("Kitchen", users[22], "member", "Cook"),
+        ],
+    )
+    if units is not None:
+        _seed_department_work(
+            db, hotel, users[21], users[1], units["Front Office"],
+            "Demo: Holiday season",
+            ("Demo: Check the group booking", "All 14 names are confirmed."),
+            "Demo: Update the price list",
+        )
+
+    company = organizations["logistics_nairobi"]
+    units = _seed_structure(
+        db, users[10], company,
+        [
+            {"name": "Dispatch", "function": "dispatch"},
+            {"name": "Fleet", "function": "fleet"},
+            {"name": "Warehouse"},
+            {"name": "Customer Service"},
+        ],
+        [
+            ("Dispatch", users[25], "head", "Dispatch Manager"),
+            ("Dispatch", users[33], "member", "Driver"),
+            ("Fleet", users[29], "head", "Fleet Manager"),
+        ],
+    )
+    if units is not None:
+        _seed_department_work(
+            db, company, users[25], users[33], units["Dispatch"],
+            "Demo: Faster deliveries",
+            ("Demo: Test the new route", "It saves 15 minutes."),
+            "Demo: Clean the white van",
+        )
+
+
 def seed_database(db: Session) -> None:
     users = _ensure_accounts(db)
     organizations = _ensure_organizations(db, users)
@@ -1991,6 +2316,8 @@ def seed_database(db: Session) -> None:
     _seed_announcements_and_events(db, users, organizations)
     _seed_hotel(db, users, organizations)
     _seed_logistics(db, users, organizations)
+    _seed_university(db, users, organizations)
+    _seed_company_departments(db, users, organizations)
 
     first_task = tasks["Demo: Submit overdue laboratory inventory"]
     if (

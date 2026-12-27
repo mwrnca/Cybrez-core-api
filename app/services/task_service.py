@@ -83,11 +83,11 @@ class TaskService:
         )
 
         if unit is None:
-            raise ValueError("Organization unit not found")
+            raise ValueError("Department not found")
 
         if unit.organization_id != organization_id:
             raise ValueError(
-                "Organization unit does not belong to this organization"
+                "This department does not belong to this organization"
             )
 
         return unit.id
