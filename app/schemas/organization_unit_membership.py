@@ -49,6 +49,8 @@ class MyUnitAccess(BaseModel):
     is_admin: bool
     organization_wide: bool
     managed_unit_ids: list[UUID]
+    # What the departments they lead do, such as "dispatch" or "registry".
+    functions: list[str] = []
     units: list[MyUnit]
 
 

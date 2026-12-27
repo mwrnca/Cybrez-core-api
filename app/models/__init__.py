@@ -35,6 +35,7 @@ from app.models.logistics import (
     LogisticsDriver,
     LogisticsVehicle,
 )
+from app.models.staff_request import StaffRequest, StaffRequestEvent
 from app.models.shared_core import (
     Announcement,
     OrganizationEvent,
@@ -84,4 +85,6 @@ __all__ = [
     "OrganizationEvent",
     "SetupChecklistDismissal",
     "TaskAttachment",
+    "StaffRequest",
+    "StaffRequestEvent",
 ]

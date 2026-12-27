@@ -29,6 +29,7 @@ from app.core.organization_access import (
     require_organization,
 )
 from app.core.roles import Roles
+from app.core.unit_access import forbidden, leads_function
 from app.database.session import get_db
 from app.models.logistics import (
     Delivery,
@@ -81,6 +82,18 @@ def _logistics(
     return require_organization(db, organization_id, user, minimum_role, "logistics")
 
 
+def _run_by(
+    db: Session, organization_id: UUID, user: User, function: str
+) -> tuple[Organization, Membership]:
+    """Managers, and whoever leads the department that does this work."""
+    organization, membership = _logistics(db, organization_id, user)
+    if not has_role(membership, Roles.MANAGER) and not leads_function(
+        db, organization_id, user.public_id, function
+    ):
+        raise forbidden()
+    return organization, membership
+
+
 def _conflict(message: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=message)
 
@@ -126,7 +139,7 @@ def create_vehicle(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _logistics(db, organization_id, current_user, Roles.MANAGER)
+    organization, _ = _run_by(db, organization_id, current_user, "fleet")
     vehicle = LogisticsVehicle(organization_id=organization_id, **data.model_dump())
     db.add(vehicle)
     _save_vehicle(db)
@@ -143,7 +156,7 @@ def update_vehicle(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _logistics(db, organization_id, current_user, Roles.MANAGER)
+    organization, _ = _run_by(db, organization_id, current_user, "fleet")
     lock_organization(db, organization_id)
     vehicle = find_record(db, LogisticsVehicle, organization_id, vehicle_id, "Vehicle")
     for key, value in data.model_dump().items():
@@ -161,7 +174,7 @@ def delete_vehicle(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _logistics(db, organization_id, current_user, Roles.MANAGER)
+    organization, _ = _run_by(db, organization_id, current_user, "fleet")
     lock_organization(db, organization_id)
     vehicle = find_record(db, LogisticsVehicle, organization_id, vehicle_id, "Vehicle")
     if db.query(Delivery.id).filter(Delivery.vehicle_id == vehicle.id).first():
@@ -217,7 +230,7 @@ def add_driver(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _logistics(db, organization_id, current_user, Roles.MANAGER)
+    organization, _ = _run_by(db, organization_id, current_user, "fleet")
     lock_organization(db, organization_id)
     member = MembershipRepository.get_by_user_and_organization(
         db, data.user_id, organization_id
@@ -246,7 +259,7 @@ def remove_driver(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _logistics(db, organization_id, current_user, Roles.MANAGER)
+    organization, _ = _run_by(db, organization_id, current_user, "fleet")
     lock_organization(db, organization_id)
     driver = (
         db.query(LogisticsDriver)
@@ -285,7 +298,9 @@ def _visible_deliveries(db: Session, membership: Membership):
         .options(joinedload(Delivery.driver), joinedload(Delivery.vehicle))
         .filter(Delivery.organization_id == membership.organization_id)
     )
-    if not has_role(membership, Roles.MANAGER):
+    if not has_role(membership, Roles.MANAGER) and not leads_function(
+        db, membership.organization_id, membership.user_id, "dispatch"
+    ):
         deliveries = deliveries.filter(Delivery.driver_id == membership.user_id)
     return deliveries
 
@@ -396,7 +411,7 @@ def create_delivery(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, _ = _logistics(db, organization_id, current_user, Roles.MANAGER)
+    organization, _ = _run_by(db, organization_id, current_user, "dispatch")
     delivery = Delivery(
         organization_id=organization_id,
         created_by=current_user.public_id,
@@ -417,8 +432,8 @@ def update_delivery(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, membership = _logistics(
-        db, organization_id, current_user, Roles.MANAGER
+    organization, membership = _run_by(
+        db, organization_id, current_user, "dispatch"
     )
     delivery = _delivery(db, membership, delivery_id, lock=True)
     if delivery.status not in {"pending", "assigned"}:
@@ -447,8 +462,8 @@ def delete_delivery(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, membership = _logistics(
-        db, organization_id, current_user, Roles.MANAGER
+    organization, membership = _run_by(
+        db, organization_id, current_user, "dispatch"
     )
     delivery = _delivery(db, membership, delivery_id, lock=True)
     if delivery.status != "pending":
@@ -467,8 +482,8 @@ def assign_delivery(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    organization, membership = _logistics(
-        db, organization_id, current_user, Roles.MANAGER
+    organization, membership = _run_by(
+        db, organization_id, current_user, "dispatch"
     )
     delivery = _delivery(db, membership, delivery_id, lock=True)
     require_step(FLOW, delivery.status, "assigned")
@@ -528,8 +543,14 @@ def update_delivery_status(
     "delivered" needs proof, so it has its own address.
     """
     # Only a manager may take a delivery away from its driver or try it again.
-    needed = Roles.MANAGER if data.status == "pending" else Roles.EMPLOYEE
-    organization, membership = _logistics(db, organization_id, current_user, needed)
+    if data.status == "pending":
+        organization, membership = _run_by(
+            db, organization_id, current_user, "dispatch"
+        )
+    else:
+        organization, membership = _logistics(
+            db, organization_id, current_user, Roles.EMPLOYEE
+        )
     delivery = _delivery(db, membership, delivery_id, lock=True)
     require_step(FLOW, delivery.status, data.status)
     now = datetime.now(timezone.utc)

@@ -201,6 +201,17 @@ class UnitAccess:
         return self.org_wide or bool(self.managed)
 
 
+def leads_function(
+    db: Session, organization_id: UUID, user_id: UUID, function: str
+) -> bool:
+    """The head or deputy of, for example, the dispatch department.
+
+    It uses the hidden function key, so renaming the department is safe.
+    """
+    tree = UnitTree(db, organization_id)
+    return any(tree.functions.get(id_) == function for id_ in tree.managed_by(user_id))
+
+
 def managed_unit_ids(db: Session, user: User) -> set[int]:
     """Departments this person leads, in every organization together."""
     organization_ids = {

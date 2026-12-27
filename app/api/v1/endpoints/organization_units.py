@@ -177,6 +177,9 @@ def get_my_units(
     return {
         "is_admin": access.is_admin,
         "organization_wide": access.org_wide,
+        "functions": sorted(
+            {access.tree.functions[unit_id] for unit_id in access.managed} - {None}
+        ),
         "managed_unit_ids": [public_id for (public_id,) in managed],
         "units": [
             {

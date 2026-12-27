@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.organization_access import has_role
 from app.core.roles import Roles
 from app.core.task_access import visible_tasks
+from app.core.unit_access import leads_function
 from app.models.enums import TaskStatus
 from app.models.hotel import HotelBooking, HotelRoom, HotelRoomType
 from app.models.invitation import Invitation
@@ -75,7 +76,9 @@ def _logistics_numbers(db, organization, membership, user, today) -> list[dict]:
     deliveries = db.query(Delivery).filter(
         Delivery.organization_id == organization.public_id
     )
-    if not has_role(membership, Roles.MANAGER):
+    if not has_role(membership, Roles.MANAGER) and not leads_function(
+        db, organization.public_id, user.public_id, "dispatch"
+    ):
         deliveries = deliveries.filter(Delivery.driver_id == user.public_id)
 
     def count(*statuses: str) -> int:

@@ -23,6 +23,7 @@ from app.api.v1.endpoints import (
     hotel,
     logistics,
     task_attachments,
+    staff_requests,
 )
 
 from app.api.v1.endpoints import search
@@ -52,6 +53,7 @@ api_router.include_router(school_assignments.router)
 api_router.include_router(school_ai.router)
 api_router.include_router(shared_core.router)
 api_router.include_router(task_attachments.router)
+api_router.include_router(staff_requests.router)
 api_router.include_router(hotel.router)
 api_router.include_router(logistics.router)
 api_router.include_router(search.router)

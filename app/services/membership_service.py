@@ -13,6 +13,7 @@ from app.models.organization_unit import OrganizationUnit
 from app.models.school_course import SchoolCourse
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
+from app.services.staff_request_service import StaffRequestService
 from app.services.task_service import TaskService
 from app.services.activity_log_service import ActivityLogService
 from app.services.organization_unit_membership_service import (
@@ -56,6 +57,9 @@ class MembershipService:
             LogisticsDriver.user_id == membership.user_id,
         ).delete()
         OrganizationUnitMembershipService.remove_from_organization(
+            db, membership.organization_id, membership.user_id
+        )
+        StaffRequestService.cancel_all(
             db, membership.organization_id, membership.user_id
         )
 
