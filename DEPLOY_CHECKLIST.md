@@ -15,7 +15,7 @@ Never put real values in a file that is saved to Git.
 | `REFRESH_COOKIE_SECURE` | `true` | `true` |
 | `DEBUG` | `false` | `false`. When it is true, errors show private details and emails are only written to the log. |
 | `TRUSTED_PROXY_COUNT` | `1` | How many proxies sit in front of the API. Most hosts use `1`. If it is `0` behind a proxy, all visitors share one login limit. If it is too high, people can avoid the limits. |
-| `SCHOOL_UPLOAD_DIR` | `/data/school-uploads` | A folder on a **permanent, private, backed-up** disk. On many hosts the normal disk is wiped at every update, which would delete student work. |
+| `SCHOOL_UPLOAD_DIR` | `/data/school-uploads` | A folder on a **permanent, private, backed-up** disk. On many hosts the normal disk is wiped at every update, which would delete student work. Files on tasks and delivery photos are kept here too. |
 | `PROJECT_NAME` | `CYBREZ API` | The name you want |
 | `API_V1_PREFIX` | `/api/v1` | `/api/v1` |
 | `ALGORITHM` | `HS256` | `HS256` |
@@ -73,6 +73,8 @@ their access token runs out.
   processes would each count separately.
 - Build the website with `npm run build` and publish the `dist` folder. Send
   unknown addresses to `index.html`.
+- Tell the host not to cache `sw.js` and `index.html` for long. Otherwise phones
+  keep the old version of the app.
 - Once a day, run `python -m scripts.send_task_reminders` and
   `python -m scripts.send_school_assignment_reminders`.
 - Never run `seed.py` on the live database. Its demo password is public.
@@ -81,6 +83,8 @@ their access token runs out.
 
 - [ ] HTTPS works on both addresses.
 - [ ] Sign up, log in, log out and hand in a file on the live site.
+- [ ] The website can be installed on an Android phone and an iPhone (this needs
+      HTTPS).
 - [ ] Calling the API from another website is blocked.
 - [ ] Database and uploads are backed up, and you have tried restoring them.
 - [ ] Uploaded files cannot be opened by a direct web address.
