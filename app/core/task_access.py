@@ -119,14 +119,12 @@ def without_private_tasks(db: Session, user: User, logs: list) -> list:
         return None
 
     ids = {task_id(log) for log in logs} - {None}
-    hidden = {
-        id_
-        for (id_,) in db.query(Task.id)
+    private = (
+        db.query(Task.id)
         .join(Project, Task.project_id == Project.id)
-        .filter(
-            Task.id.in_(ids),
-            Task.organization_unit_id.is_not(None),
-            ~visible_tasks(db, user),
-        )
-    }
+        .filter(Task.id.in_(ids), Task.organization_unit_id.is_not(None))
+    )
+    # Not "NOT visible": in a database, NOT of an empty value is still empty.
+    hidden = {id_ for (id_,) in private}
+    hidden -= {id_ for (id_,) in private.filter(visible_tasks(db, user))}
     return [log for log in logs if task_id(log) not in hidden]

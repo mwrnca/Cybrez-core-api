@@ -14,6 +14,7 @@ from app.core.permissions import (
     require_role,
 )
 from app.core.roles import Roles
+from app.core.task_access import can_view_task
 from app.core.unit_access import LEADERS, UnitAccess, forbidden, require_unit
 from app.database.session import get_db
 from app.models.user import User
@@ -28,10 +29,13 @@ from app.schemas.membership import (
     MembershipResponse,
     MembershipRoleUpdate,
 )
+from app.schemas.unit_work import WorkItem
 from app.services.invitation_service import InvitationService
 from app.services.membership_service import (
     MembershipService,
 )
+from app.services.task_service import TaskService
+from app.services.unit_work_service import work_item
 
 
 router = APIRouter(
@@ -205,6 +209,30 @@ def update_member_role(
             status_code=400,
             detail=str(e),
         )
+
+
+@router.get(
+    "/{organization_id}/members/{user_id}/open-work",
+    response_model=list[WorkItem],
+)
+def list_open_work(
+    organization_id: UUID,
+    user_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """What this person still has to do. Look here before they leave."""
+    require_role(db, organization_id, current_user, Roles.VIEWER)
+    access = UnitAccess(db, organization_id, current_user)
+    membership = MembershipRepository.get_member(db, organization_id, user_id)
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Member not found")
+    person = db.query(User).filter(User.public_id == user_id).one()
+    return [
+        work_item(task)
+        for task in TaskService.open_work(db, organization_id, person)
+        if can_view_task(access, task, current_user)
+    ]
 
 
 @router.delete(
