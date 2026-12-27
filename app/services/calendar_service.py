@@ -1,7 +1,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.organization_access import has_role
@@ -16,6 +16,7 @@ from app.models.school_course import SchoolCourse
 from app.models.school_course_enrollment import SchoolCourseEnrollment
 from app.models.school_event import SchoolEvent
 from app.models.school_schedule import SchoolSchedule
+from app.models.school_student import SchoolTerm
 from app.models.shared_core import OrganizationEvent
 from app.models.task import Task
 from app.models.user import User
@@ -29,6 +30,35 @@ def my_courses(user: User):
             SchoolCourseEnrollment.student_id == user.public_id
         ),
     )
+
+
+def in_semester(day: date):
+    """Classes without a semester are there all the time."""
+    return or_(
+        SchoolSchedule.term_id.is_(None),
+        SchoolSchedule.term.has(
+            and_(SchoolTerm.starts_on <= day, SchoolTerm.ends_on >= day)
+        ),
+    )
+
+
+def my_classes(user: User, day: date | None = None):
+    """Classes the user teaches, or takes in the semester they registered for."""
+    mine = or_(
+        SchoolCourse.lecturer_id == user.public_id,
+        SchoolCourse.enrollments.any(
+            and_(
+                SchoolCourseEnrollment.student_id == user.public_id,
+                or_(
+                    SchoolSchedule.term_id.is_(None),
+                    SchoolCourseEnrollment.term_id == SchoolSchedule.term_id,
+                    # Joined before the school used semesters.
+                    SchoolCourseEnrollment.term.has(SchoolTerm.starts_on.is_(None)),
+                ),
+            )
+        ),
+    )
+    return mine if day is None else and_(mine, in_semester(day))
 
 
 class CalendarService:
@@ -199,13 +229,15 @@ class CalendarService:
             .options(
                 joinedload(SchoolSchedule.course), joinedload(SchoolSchedule.room)
             )
-            .filter(SchoolSchedule.organization_id.in_(schools), my_courses(user))
+            .filter(SchoolSchedule.organization_id.in_(schools), my_classes(user))
             .all()
         )
         for offset in range((end - start).days + 1):
             day = start + timedelta(days=offset)
             for schedule in classes:
-                if schedule.weekday == day.weekday():
+                term = schedule.term
+                in_term = term is None or term.starts_on <= day <= term.ends_on
+                if schedule.weekday == day.weekday() and in_term:
                     items.append(
                         item(
                             schedule.organization_id,

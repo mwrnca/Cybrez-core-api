@@ -24,6 +24,15 @@ from app.models.school_assignment import (
     SchoolSubmission,
     SchoolSubmissionVersion,
 )
+from app.models.school_student import (
+    SchoolProgramme,
+    SchoolProgrammeCourse,
+    SchoolRegistration,
+    SchoolRegistrationCourse,
+    SchoolStudent,
+    SchoolStudentStatusChange,
+    SchoolTerm,
+)
 from app.models.notification_preference import NotificationPreference
 from app.models.notification_delivery_log import NotificationDeliveryLog
 from app.models.school_integrity_report import SchoolIntegrityReport
@@ -86,5 +95,12 @@ __all__ = [
     "SetupChecklistDismissal",
     "TaskAttachment",
     "StaffRequest",
+    "SchoolProgramme",
+    "SchoolProgrammeCourse",
+    "SchoolRegistration",
+    "SchoolRegistrationCourse",
+    "SchoolStudent",
+    "SchoolStudentStatusChange",
+    "SchoolTerm",
     "StaffRequestEvent",
 ]

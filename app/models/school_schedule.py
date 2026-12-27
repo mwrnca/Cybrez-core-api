@@ -57,6 +57,12 @@ class SchoolSchedule(Base):
         nullable=False,
         index=True,
     )
+    # Empty: the class is there every semester.
+    term_id: Mapped[int | None] = mapped_column(
+        ForeignKey("school_terms.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     weekday: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     start_time: Mapped[time] = mapped_column(Time, nullable=False)
     end_time: Mapped[time] = mapped_column(Time, nullable=False)
@@ -72,6 +78,15 @@ class SchoolSchedule(Base):
 
     course: Mapped[SchoolCourse] = relationship()
     room: Mapped[SchoolRoom] = relationship()
+    term = relationship("SchoolTerm")
+
+    @property
+    def term_public_id(self) -> uuid.UUID | None:
+        return self.term.public_id if self.term else None
+
+    @property
+    def term_name(self) -> str | None:
+        return self.term.name if self.term else None
 
     @property
     def course_public_id(self) -> uuid.UUID:

@@ -2,19 +2,24 @@ from uuid import UUID
 from datetime import date, time
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.dependencies import get_current_user
+from app.core.organization_access import find_record
 from app.core.roles import Roles
 from app.core.unit_access import UnitAccess, forbidden, require_unit
 from app.database.session import get_db
 from app.models.membership import Membership
 from app.models.organization import Organization
+from app.models.organization_unit import OrganizationUnit
 from app.models.school_course import SchoolCourse
 from app.models.school_course_enrollment import SchoolCourseEnrollment
 from app.models.school_event import SchoolEvent
 from app.models.school_room import SchoolRoom
 from app.models.school_schedule import SchoolSchedule
+from app.models.school_student import SchoolTerm
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
 from app.repositories.organization_repository import OrganizationRepository
@@ -37,9 +42,11 @@ from app.schemas.school import (
     SchoolStudentDirectInviteResponse,
 )
 from app.schemas.invitation import InvitationCreate
+from app.services.calendar_service import my_classes
 from app.services.conversation_service import ConversationService
 from app.services.invitation_service import InvitationService
 from app.services.notification_service import NotificationService
+from app.services.school_student_service import SchoolStudentService
 from app.repositories.user_repository import UserRepository
 
 
@@ -220,6 +227,50 @@ def _require_course_staff(
     )
 
 
+def _course_unit(
+    db: Session, organization_id: UUID, user: User, unit_id: UUID | None
+) -> OrganizationUnit | None:
+    """Admins use any department. A head only uses the ones they lead."""
+    unit = require_unit(db, organization_id, unit_id) if unit_id else None
+    _require_course_manager(db, organization_id, user, unit.id if unit else None)
+    return unit
+
+
+def _require_course_manager(
+    db: Session, organization_id: UUID, user: User, unit_id: int | None
+) -> None:
+    access = UnitAccess(db, organization_id, user)
+    if not access.is_admin and unit_id not in access.managed:
+        raise forbidden(
+            "Choose a department you lead."
+            if access.managed
+            else "You do not have permission to manage school resources."
+        )
+
+
+def _save_course(db: Session, course: SchoolCourse) -> SchoolCourse:
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Another course already has this code.",
+        )
+    db.refresh(course)
+    return course
+
+
+def _get_term(db: Session, organization_id: UUID, term_id: UUID) -> SchoolTerm:
+    term = find_record(db, SchoolTerm, organization_id, term_id, "Semester")
+    if term.starts_on is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a semester with dates.",
+        )
+    return term
+
+
 def _lock_school_organization(
     db: Session,
     organization_id: UUID,
@@ -248,6 +299,7 @@ def _ensure_schedule_available(
     end_time: time,
     *,
     lecturer_id: UUID | None = None,
+    term_id: int | None = None,
     exclude_schedule_id: int | None = None,
 ) -> None:
     overlapping = (
@@ -260,6 +312,11 @@ def _ensure_schedule_available(
             SchoolSchedule.end_time > start_time,
         )
     )
+    if term_id is not None:
+        # The same room and hour are free again in another semester.
+        overlapping = overlapping.filter(
+            or_(SchoolSchedule.term_id.is_(None), SchoolSchedule.term_id == term_id)
+        )
     if exclude_schedule_id is not None:
         overlapping = overlapping.filter(SchoolSchedule.id != exclude_schedule_id)
 
@@ -402,11 +459,12 @@ def enroll_student(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _, manager_membership = _require_school_membership(
+    organization, manager_membership = _require_school_membership(
         db, organization_public_id, current_user
     )
     course = _get_course(db, organization_public_id, course_public_id)
-    _require_course_staff(course, manager_membership, current_user)
+    if organization.school_level != "higher":
+        _require_course_staff(course, manager_membership, current_user)
     student_membership = MembershipRepository.get_by_user_and_organization(
         db, data.student_id, organization_public_id
     )
@@ -428,9 +486,26 @@ def enroll_student(
             status_code=status.HTTP_409_CONFLICT,
             detail="The student is already enrolled in this course.",
         )
+    student = SchoolStudentService.get(db, organization_public_id, data.student_id)
+    if student is not None and student.status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This student is {student.status}.",
+        )
+    if organization.school_level == "higher":
+        # Here students register, and their head approves. Only the people who
+        # admit the student may skip that.
+        access = UnitAccess(db, organization_public_id, current_user)
+        if not access.can_admit_students(student.unit_id if student else None):
+            raise forbidden(
+                "Students register for courses, and the head of their department "
+                "approves."
+            )
+    term = SchoolStudentService.current_term(db, organization_public_id)
     enrollment = SchoolCourseEnrollment(
         course_id=course.id,
         student_id=data.student_id,
+        term_id=term.id if term else None,
     )
     db.add(enrollment)
     db.commit()
@@ -450,19 +525,20 @@ def create_course(
     current_user: User = Depends(get_current_user),
 ):
     organization, _ = _require_school_membership(
-        db, organization_public_id, current_user, manage=True
+        db, organization_public_id, current_user
     )
+    unit = _course_unit(db, organization.public_id, current_user, data.unit_id)
     _lock_school_organization(db, organization.public_id)
     _require_lecturer_membership(db, organization.public_id, data.lecturer_id)
     course = SchoolCourse(
         organization_id=organization.public_id,
         name=data.name,
         lecturer_id=data.lecturer_id,
+        code=data.code,
+        unit_id=unit.id if unit else None,
     )
     db.add(course)
-    db.commit()
-    db.refresh(course)
-    return course
+    return _save_course(db, course)
 
 
 @router.put(
@@ -476,10 +552,16 @@ def update_course(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_school_membership(db, organization_public_id, current_user, manage=True)
+    _require_school_membership(db, organization_public_id, current_user)
     if data.lecturer_id is not None:
         _lock_school_organization(db, organization_public_id)
     course = _get_course(db, organization_public_id, course_public_id)
+    _require_course_manager(db, organization_public_id, current_user, course.unit_id)
+    if "unit_id" in data.model_fields_set:
+        unit = _course_unit(db, organization_public_id, current_user, data.unit_id)
+        course.unit_id = unit.id if unit else None
+    if "code" in data.model_fields_set:
+        course.code = data.code
     if data.name is not None:
         course.name = data.name
     if data.lecturer_id is not None:
@@ -503,11 +585,10 @@ def update_course(
                     schedule.end_time,
                     lecturer_id=data.lecturer_id,
                     exclude_schedule_id=schedule.id,
+                    term_id=schedule.term_id,
                 )
         course.lecturer_id = data.lecturer_id
-    db.commit()
-    db.refresh(course)
-    return course
+    return _save_course(db, course)
 
 
 @router.get(
@@ -531,13 +612,9 @@ def list_schedules(
         .filter(SchoolSchedule.organization_id == organization.public_id)
     )
     if membership.role == Roles.STUDENT:
-        schedules = schedules.filter(
-            SchoolSchedule.course.has(
-                SchoolCourse.enrollments.any(
-                    SchoolCourseEnrollment.student_id == current_user.public_id
-                )
-            )
-        )
+        schedules = schedules.join(
+            SchoolCourse, SchoolSchedule.course_id == SchoolCourse.id
+        ).filter(my_classes(current_user))
     elif membership.role not in {Roles.OWNER, Roles.ADMIN}:
         schedules = schedules.filter(
             SchoolSchedule.course.has(
@@ -567,6 +644,9 @@ def create_schedule(
     _lock_school_organization(db, organization.public_id)
     course = _get_course(db, organization.public_id, data.course_id)
     room = _get_room(db, organization.public_id, data.room_id)
+    term = (
+        _get_term(db, organization.public_id, data.term_id) if data.term_id else None
+    )
     _ensure_schedule_available(
         db,
         organization.public_id,
@@ -575,11 +655,13 @@ def create_schedule(
         data.weekday,
         data.start_time,
         data.end_time,
+        term_id=term.id if term else None,
     )
     schedule = SchoolSchedule(
         organization_id=organization.public_id,
         course_id=course.id,
         room_id=room.id,
+        term_id=term.id if term else None,
         weekday=data.weekday,
         start_time=data.start_time,
         end_time=data.end_time,
@@ -646,6 +728,14 @@ def update_schedule(
             detail="End time must be after start time.",
         )
 
+    term_id = schedule.term_id
+    if "term_id" in data.model_fields_set:
+        term_id = (
+            _get_term(db, organization_public_id, data.term_id).id
+            if data.term_id
+            else None
+        )
+
     _ensure_schedule_available(
         db,
         organization_public_id,
@@ -654,11 +744,13 @@ def update_schedule(
         weekday,
         start_time,
         end_time,
+        term_id=term_id,
         exclude_schedule_id=schedule.id,
     )
 
     schedule.course_id = course.id
     schedule.room_id = room.id
+    schedule.term_id = term_id
     schedule.weekday = weekday
     schedule.start_time = start_time
     schedule.end_time = end_time

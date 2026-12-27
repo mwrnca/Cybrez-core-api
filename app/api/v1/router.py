@@ -19,6 +19,7 @@ from app.api.v1.endpoints import (
     school,
     school_assignments,
     school_ai,
+    school_students,
     shared_core,
     hotel,
     logistics,
@@ -51,6 +52,7 @@ api_router.include_router(conversation.router)
 api_router.include_router(school.router)
 api_router.include_router(school_assignments.router)
 api_router.include_router(school_ai.router)
+api_router.include_router(school_students.router)
 api_router.include_router(shared_core.router)
 api_router.include_router(task_attachments.router)
 api_router.include_router(staff_requests.router)

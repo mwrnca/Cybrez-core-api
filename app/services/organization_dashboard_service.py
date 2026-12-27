@@ -22,7 +22,7 @@ from app.models.school_schedule import SchoolSchedule
 from app.models.shared_core import OrganizationEvent, SetupChecklistDismissal
 from app.models.task import Task
 from app.models.user import User
-from app.services.calendar_service import my_courses
+from app.services.calendar_service import in_semester, my_classes
 
 
 def _number(key: str, label: str, value: int) -> dict:
@@ -36,10 +36,11 @@ def _school_numbers(db, organization, membership, user, today) -> list[dict]:
         .filter(
             SchoolSchedule.organization_id == organization.public_id,
             SchoolSchedule.weekday == today.weekday(),
+            in_semester(today),
         )
     )
     if not has_role(membership, Roles.ADMIN):
-        classes = classes.filter(my_courses(user))
+        classes = classes.filter(my_classes(user))
     return [_number("classes_today", "Classes today", classes.count())]
 
 

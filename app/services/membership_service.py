@@ -13,6 +13,7 @@ from app.models.organization_unit import OrganizationUnit
 from app.models.school_course import SchoolCourse
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
+from app.services.school_student_service import SchoolStudentService
 from app.services.staff_request_service import StaffRequestService
 from app.services.task_service import TaskService
 from app.services.activity_log_service import ActivityLogService
@@ -158,6 +159,10 @@ class MembershipService:
             OrganizationUnitMembershipService.place(
                 db, unit, user.public_id, position, job_title, actor or user
             )
+        if role == Roles.STUDENT:
+            SchoolStudentService.ensure(
+                db, organization.public_id, user.public_id, unit
+            )
         if commit:
             db.commit()
             db.refresh(membership)
@@ -219,6 +224,16 @@ class MembershipService:
             # A viewer or student cannot lead a department.
             OrganizationUnitMembershipService.drop_positions(
                 db, membership.organization_id, membership.user_id
+            )
+
+        if role == Roles.STUDENT:
+            SchoolStudentService.ensure(
+                db,
+                membership.organization_id,
+                membership.user_id,
+                OrganizationUnitMembershipService.main_unit(
+                    db, membership.organization_id, membership.user_id
+                ),
             )
 
         membership = MembershipRepository.update(

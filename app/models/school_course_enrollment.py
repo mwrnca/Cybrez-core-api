@@ -37,6 +37,11 @@ class SchoolCourseEnrollment(Base):
         nullable=False,
         index=True,
     )
+    term_id: Mapped[int | None] = mapped_column(
+        ForeignKey("school_terms.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -44,6 +49,7 @@ class SchoolCourseEnrollment(Base):
     )
 
     course = relationship("SchoolCourse", back_populates="enrollments")
+    term = relationship("SchoolTerm")
 
     @property
     def course_public_id(self) -> uuid.UUID:

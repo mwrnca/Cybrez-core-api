@@ -1,9 +1,15 @@
 from datetime import date, datetime, time
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
 
 from app.schemas.school_ai_policy import CourseAiPolicy
+
+
+CourseCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)
+]
 
 
 class SchoolRoomCreate(BaseModel):
@@ -27,17 +33,24 @@ class SchoolRoomResponse(BaseModel):
 class SchoolCourseCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     lecturer_id: UUID
+    code: CourseCode | None = None
+    unit_id: UUID | None = None
 
 
 class SchoolCourseUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     lecturer_id: UUID | None = None
+    code: CourseCode | None = None
+    unit_id: UUID | None = None
 
 
 class SchoolCourseResponse(BaseModel):
     public_id: UUID
     organization_id: UUID
     name: str
+    code: str | None
+    unit_id: UUID | None = Field(validation_alias="unit_public_id")
+    unit_name: str | None
     lecturer_id: UUID
     lecturer_name: str
     ai_policy: CourseAiPolicy
@@ -87,12 +100,13 @@ class SchoolScheduleFields(BaseModel):
 
 
 class SchoolScheduleCreate(SchoolScheduleFields):
-    pass
+    term_id: UUID | None = None
 
 
 class SchoolScheduleUpdate(BaseModel):
     course_id: UUID | None = None
     room_id: UUID | None = None
+    term_id: UUID | None = None
     weekday: int | None = Field(default=None, ge=0, le=6)
     start_time: time | None = None
     end_time: time | None = None
@@ -112,6 +126,8 @@ class SchoolScheduleResponse(BaseModel):
     course_name: str
     room_id: UUID = Field(validation_alias="room_public_id")
     room_name: str
+    term_id: UUID | None = Field(validation_alias="term_public_id")
+    term_name: str | None
     lecturer_id: UUID
     lecturer_name: str
     weekday: int

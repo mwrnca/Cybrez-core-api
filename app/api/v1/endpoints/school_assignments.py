@@ -43,6 +43,7 @@ from app.schemas.school_integrity_report import (
 from app.services.ai_writing_check_service import UNRELIABLE_TOOL_NOTICE
 from app.services.file_storage import LocalFileStorage
 from app.services.notification_service import NotificationService
+from app.services.school_student_service import SchoolStudentService
 from app.services.school_integrity_service import analyze_submission
 from app.services.upload_service import original_filename, validate_file
 
@@ -493,6 +494,14 @@ def submit_assignment(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only enrolled students can submit this assignment.",
         )
+    try:
+        SchoolStudentService.require_active(
+            db, organization_public_id, current_user.public_id
+        )
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(error)
+        ) from error
     if file.filename is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -12,6 +12,7 @@ from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.organization_unit import OrganizationUnit
 from app.models.organization_unit_membership import OrganizationUnitMembership
+from app.models.school_student import SchoolStudent
 from app.models.user import User
 
 POSITION_NAMES = {HEAD: "head", DEPUTY: "deputy", MEMBER: "member"}
@@ -122,6 +123,8 @@ class OrganizationUnitMembershipService:
         )
         db.add(placed)
         db.flush()
+        if placed.is_main:
+            OrganizationUnitMembershipService._sync_student(db, placed)
         log_unit_change(
             db, unit, actor, "unit_member_added",
             f"Added {placed.user.full_name} to {unit.name} "
@@ -189,8 +192,35 @@ class OrganizationUnitMembershipService:
         if values.get("is_main") and not placed.is_main:
             OrganizationUnitMembershipService._clear_main(db, placed)
             placed.is_main = True
+            OrganizationUnitMembershipService._sync_student(db, placed)
         db.commit()
         return placed
+
+    @staticmethod
+    def main_unit(
+        db: Session, organization_id: UUID, user_id: UUID
+    ) -> OrganizationUnit | None:
+        return (
+            db.query(OrganizationUnit)
+            .join(
+                OrganizationUnitMembership,
+                OrganizationUnitMembership.organization_unit_id == OrganizationUnit.id,
+            )
+            .filter(
+                OrganizationUnitMembership.organization_id == organization_id,
+                OrganizationUnitMembership.user_id == user_id,
+                OrganizationUnitMembership.is_main,
+            )
+            .first()
+        )
+
+    @staticmethod
+    def _sync_student(db: Session, placed: OrganizationUnitMembership) -> None:
+        """A student's record shows the same department."""
+        db.query(SchoolStudent).filter(
+            SchoolStudent.organization_id == placed.organization_id,
+            SchoolStudent.user_id == placed.user_id,
+        ).update({"unit_id": placed.organization_unit_id})
 
     @staticmethod
     def _clear_main(db: Session, placed: OrganizationUnitMembership) -> None:
@@ -227,6 +257,7 @@ class OrganizationUnitMembershipService:
             )
             if another is not None:
                 another.is_main = True
+                OrganizationUnitMembershipService._sync_student(db, another)
         db.commit()
 
     @staticmethod
