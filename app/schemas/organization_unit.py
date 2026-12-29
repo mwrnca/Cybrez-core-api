@@ -15,6 +15,7 @@ UnitFunction = Literal[
     "front_office",
     "housekeeping",
     "food_beverage",
+    "kitchen",
     "dispatch",
     "fleet",
 ]

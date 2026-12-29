@@ -22,6 +22,8 @@ from app.api.v1.endpoints import (
     school_students,
     shared_core,
     hotel,
+    restaurant,
+    guest,
     logistics,
     task_attachments,
     staff_requests,
@@ -57,6 +59,8 @@ api_router.include_router(shared_core.router)
 api_router.include_router(task_attachments.router)
 api_router.include_router(staff_requests.router)
 api_router.include_router(hotel.router)
+api_router.include_router(restaurant.router)
+api_router.include_router(guest.router)
 api_router.include_router(logistics.router)
 api_router.include_router(search.router)
 api_router.include_router(organization_units_router)

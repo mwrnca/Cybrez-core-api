@@ -1,13 +1,16 @@
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -15,8 +18,40 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.guest_links import new_guest_token
 from app.database.base import Base
 from app.models.mixins import OrganizationRecordMixin, user_reference
+
+
+class HotelGuestSettings(OrganizationRecordMixin, Base):
+    """What guests may do themselves with a link or a QR code."""
+
+    __tablename__ = "hotel_guest_settings"
+    __table_args__ = (
+        UniqueConstraint("organization_id", name="uq_hotel_guest_settings_organization"),
+    )
+
+    # The public page of the hotel, where a new guest books a room.
+    token: Mapped[str] = mapped_column(
+        String(64), default=new_guest_token, unique=True, nullable=False
+    )
+    online_booking: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    self_check_in: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    # Shown only after check-in: where the key is, the Wi-Fi, breakfast times.
+    arrival_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Shown with the bill, for example a till number.
+    payment_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # The kitchen that cooks for the rooms: the hotel's own restaurant, or
+    # another organization's.
+    restaurant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("restaurants.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    restaurant = relationship("Restaurant")
 
 
 class HotelRoomType(OrganizationRecordMixin, Base):
@@ -24,11 +59,15 @@ class HotelRoomType(OrganizationRecordMixin, Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "name", name="uq_hotel_room_types_name"),
         CheckConstraint("capacity > 0", name="ck_hotel_room_types_capacity"),
+        CheckConstraint("nightly_price >= 0", name="ck_hotel_room_types_price"),
     )
 
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     capacity: Mapped[int] = mapped_column(Integer, nullable=False)
+    nightly_price: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=0, server_default="0", nullable=False
+    )
 
 
 class HotelRoom(OrganizationRecordMixin, Base):
@@ -73,6 +112,8 @@ class HotelBooking(OrganizationRecordMixin, Base):
     __table_args__ = (
         CheckConstraint("check_out > check_in", name="ck_hotel_bookings_dates"),
         CheckConstraint("guests > 0", name="ck_hotel_bookings_guests"),
+        CheckConstraint("nightly_price >= 0", name="ck_hotel_bookings_price"),
+        CheckConstraint("amount_paid >= 0", name="ck_hotel_bookings_amount_paid"),
         CheckConstraint(
             "status IN ('booked', 'checked_in', 'checked_out', 'cancelled')",
             name="ck_hotel_bookings_status",
@@ -100,6 +141,21 @@ class HotelBooking(OrganizationRecordMixin, Base):
         String(20), default="booked", server_default="booked", nullable=False
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The guest's own page. Older bookings get one when it is first needed.
+    guest_token: Mapped[str | None] = mapped_column(
+        String(64), default=new_guest_token, unique=True, nullable=True
+    )
+    # The price of the day the booking was made.
+    nightly_price: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=0, server_default="0", nullable=False
+    )
+    amount_paid: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=0, server_default="0", nullable=False
+    )
+    # True when the guest booked it on the hotel's own page.
+    booked_online: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     checked_in_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

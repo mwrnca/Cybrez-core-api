@@ -37,7 +37,20 @@ from app.models.notification_preference import NotificationPreference
 from app.models.notification_delivery_log import NotificationDeliveryLog
 from app.models.school_integrity_report import SchoolIntegrityReport
 from app.models.school_ai_policy import SchoolAiPolicy
-from app.models.hotel import HotelBooking, HotelOrder, HotelRoom, HotelRoomType
+from app.models.hotel import (
+    HotelBooking,
+    HotelGuestSettings,
+    HotelOrder,
+    HotelRoom,
+    HotelRoomType,
+)
+from app.models.restaurant import (
+    MenuItem,
+    Restaurant,
+    RestaurantOrder,
+    RestaurantOrderLine,
+    RestaurantTable,
+)
 from app.models.logistics import (
     Delivery,
     DeliveryNote,
@@ -83,9 +96,15 @@ __all__ = [
     "SchoolIntegrityReport",
     "SchoolAiPolicy",
     "HotelBooking",
+    "HotelGuestSettings",
     "HotelOrder",
     "HotelRoom",
     "HotelRoomType",
+    "MenuItem",
+    "Restaurant",
+    "RestaurantOrder",
+    "RestaurantOrderLine",
+    "RestaurantTable",
     "Delivery",
     "DeliveryNote",
     "LogisticsDriver",

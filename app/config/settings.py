@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_INVITE_CREATE_PER_MINUTE: int = 10
     RATE_LIMIT_INVITE_RESEND_PER_MINUTE: int = 5
     RATE_LIMIT_SEARCH_PER_MINUTE: int = 60
+    # Guests with a QR code. Everybody on the restaurant's Wi-Fi shares one
+    # address, so these are high.
+    RATE_LIMIT_GUEST_READ_PER_MINUTE: int = 1200
+    RATE_LIMIT_GUEST_WRITE_PER_MINUTE: int = 60
+    RATE_LIMIT_GUEST_BOOKING_PER_MINUTE: int = 5
 
     model_config = SettingsConfigDict(
         env_file=".env",

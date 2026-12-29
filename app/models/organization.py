@@ -23,7 +23,8 @@ class Organization(SoftDeleteMixin, Base):
     __tablename__ = "organizations"
     __table_args__ = (
         CheckConstraint(
-            "organization_type IN ('general', 'school', 'hotel', 'logistics')",
+            "organization_type IN "
+            "('general', 'school', 'hotel', 'logistics', 'restaurant')",
             name="ck_organizations_organization_type",
         ),
     )
@@ -82,6 +83,14 @@ class Organization(SoftDeleteMixin, Base):
     school_level: Mapped[str | None] = mapped_column(
         String(20),
         nullable=True,
+    )
+
+    # For prices in a restaurant or hotel, such as "KES".
+    currency: Mapped[str] = mapped_column(
+        String(3),
+        default="KES",
+        server_default="KES",
+        nullable=False,
     )
 
     owner_id: Mapped[uuid.UUID] = mapped_column(

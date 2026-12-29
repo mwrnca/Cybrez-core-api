@@ -12,6 +12,7 @@ from app.models.school_course import SchoolCourse
 from app.models.school_course_enrollment import SchoolCourseEnrollment
 from app.models.hotel import HotelBooking, HotelOrder, HotelRoom
 from app.models.logistics import Delivery, LogisticsVehicle
+from app.models.restaurant import MenuItem, RestaurantOrder, RestaurantTable
 from app.models.school_student import SchoolRegistration
 from app.models.shared_core import Announcement
 from app.models.staff_request import StaffRequest
@@ -149,6 +150,11 @@ def test_seed_creates_a_student_assignment_and_submission(db, monkeypatch, tmp_p
     assert db.query(HotelRoom).count() == 6
     assert db.query(HotelBooking).count() == 5
     assert db.query(HotelOrder).count() == 3
+    assert db.query(MenuItem).count() == 8
+    assert db.query(RestaurantTable).count() == 5
+    # One from a hotel room, on the room bill.
+    assert db.query(RestaurantOrder).count() == 4
+    assert db.query(RestaurantOrder).filter_by(on_room_bill=True).count() == 1
     assert db.query(LogisticsVehicle).count() == 3
     assert db.query(Delivery).count() == 5
     # A task and a request wait in the university, the hotel and logistics.

@@ -4,7 +4,7 @@ The backend of CYBREZ, made with FastAPI and PostgreSQL. The website is in the
 separate repo `cybrez-web`.
 
 CYBREZ is one shared core (people, projects, tasks, calendar, messages) plus
-modules for schools, hotels and logistics companies.
+modules for schools, hotels, restaurants and logistics companies.
 
 ## Where to find things
 

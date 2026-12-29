@@ -15,6 +15,7 @@ from app.models.membership import Membership
 from app.models.organization_unit import OrganizationUnit
 from app.models.organization import Organization
 from app.models.project import Project
+from app.models.restaurant import MenuItem, RestaurantOrder, RestaurantTable
 from app.models.school_course import SchoolCourse
 from app.models.school_event import SchoolEvent
 from app.models.school_room import SchoolRoom
@@ -97,11 +98,39 @@ def _logistics_numbers(db, organization, membership, user, today) -> list[dict]:
     ]
 
 
+def _restaurant_numbers(db, organization, membership, user, today) -> list[dict]:
+    orders = db.query(RestaurantOrder).filter(
+        RestaurantOrder.organization_id == organization.public_id
+    )
+    start = datetime.combine(today, time.min).astimezone()
+    return [
+        _number(
+            "orders_in_kitchen",
+            "Orders in the kitchen",
+            orders.filter(RestaurantOrder.status.in_(["new", "cooking"])).count(),
+        ),
+        _number(
+            "orders_ready",
+            "Ready to bring",
+            orders.filter(RestaurantOrder.status == "ready").count(),
+        ),
+        _number(
+            "orders_today",
+            "Orders today",
+            orders.filter(
+                RestaurantOrder.created_at >= start,
+                RestaurantOrder.status != "cancelled",
+            ).count(),
+        ),
+    ]
+
+
 # Each organization type can add its own numbers.
 TYPE_NUMBERS = {
     "school": _school_numbers,
     "hotel": _hotel_numbers,
     "logistics": _logistics_numbers,
+    "restaurant": _restaurant_numbers,
 }
 
 
@@ -133,6 +162,11 @@ TYPE_SETUP_STEPS = {
         ("vehicle", "Add a vehicle", LogisticsVehicle, "logistics"),
         ("driver", "Choose a driver", LogisticsDriver, "logistics"),
         ("delivery", "Add your first delivery", Delivery, "logistics"),
+    ],
+    "restaurant": [
+        ("dish", "Add a dish to the menu", MenuItem, "restaurant"),
+        ("table", "Add a table with its QR code", RestaurantTable, "restaurant"),
+        ("order", "Receive your first order", RestaurantOrder, "restaurant"),
     ],
 }
 

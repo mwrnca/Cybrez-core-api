@@ -107,6 +107,9 @@ logout_limiter = _new(settings.RATE_LIMIT_LOGOUT_PER_MINUTE)
 invite_create_limiter = _new(settings.RATE_LIMIT_INVITE_CREATE_PER_MINUTE)
 invite_resend_limiter = _new(settings.RATE_LIMIT_INVITE_RESEND_PER_MINUTE)
 search_limiter = _new(settings.RATE_LIMIT_SEARCH_PER_MINUTE)
+guest_read_limiter = _new(settings.RATE_LIMIT_GUEST_READ_PER_MINUTE)
+guest_write_limiter = _new(settings.RATE_LIMIT_GUEST_WRITE_PER_MINUTE)
+guest_booking_limiter = _new(settings.RATE_LIMIT_GUEST_BOOKING_PER_MINUTE)
 
 
 # ---------------------------------------------------------------------------

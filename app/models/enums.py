@@ -41,6 +41,7 @@ class OrganizationType(str, Enum):
     GENERAL = "general"
     SCHOOL = "school"
     HOTEL = "hotel"
+    RESTAURANT = "restaurant"
     LOGISTICS = "logistics"
 
 

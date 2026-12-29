@@ -6,6 +6,7 @@ import os
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 from typing import Iterable
 
 from dotenv import dotenv_values
@@ -48,6 +49,14 @@ from app.models import (
     User,
 )
 from app.models.hotel import HotelBooking, HotelOrder, HotelRoom, HotelRoomType
+from app.models.restaurant import (
+    MenuItem,
+    RestaurantOrder,
+    RestaurantOrderLine,
+    RestaurantTable,
+)
+from app.services.hotel_service import guest_settings
+from app.services.restaurant_service import own_restaurant
 from app.models.logistics import (
     Delivery,
     DeliveryNote,
@@ -192,6 +201,15 @@ ORGANIZATION_SPECS = (
         "directory_visible": False,
     },
     {
+        "key": "restaurant_nairobi",
+        "name": "CYBREZ Demo Restaurant Nairobi",
+        "type": OrganizationType.RESTAURANT.value,
+        "owner": 8,
+        "members": (12, 13, 44, 45),
+        "description": "A fictional restaurant where guests order with a QR code. It also cooks for the Nairobi hotel.",
+        "directory_visible": True,
+    },
+    {
         "key": "logistics_nairobi",
         "name": "CYBREZ Demo Logistics Nairobi",
         "type": OrganizationType.LOGISTICS.value,
@@ -262,6 +280,14 @@ _DEMO_INVITATIONS = {
 }
 
 
+_RESTAURANT_ROLES = {
+    12: Roles.MANAGER,
+    13: Roles.EMPLOYEE,
+    44: Roles.EMPLOYEE,
+    45: Roles.VIEWER,
+}
+
+
 def _membership_role(organization_key: str, account_index: int, owner_index: int) -> str:
     if account_index == owner_index:
         return Roles.OWNER
@@ -269,6 +295,8 @@ def _membership_role(organization_key: str, account_index: int, owner_index: int
         return _MAIN_SCHOOL_ROLES[account_index]
     if organization_key == "university":
         return _UNIVERSITY_ROLES[account_index]
+    if organization_key == "restaurant_nairobi":
+        return _RESTAURANT_ROLES[account_index]
     return _MEMBERSHIP_ROLE_CYCLE[(account_index + len(organization_key)) % len(_MEMBERSHIP_ROLE_CYCLE)]
 
 
@@ -346,6 +374,12 @@ def build_account_manifest() -> list[dict[str, object]]:
             purpose = "Test a law student who can register for courses now."
         elif index == 43:
             purpose = "Test a student whose record is still to be completed."
+        elif index == 8:
+            purpose = "Test the owner of a hotel and of the restaurant that cooks for its rooms."
+        elif index == 13:
+            purpose = "Test the head chef: the kitchen screen and the menu."
+        elif index == 44:
+            purpose = "Test a cook in the kitchen department."
         elif index == 21:
             purpose = "Test an admin of the university and the head of Front Office in the Nairobi hotel."
         elif index == 25:
@@ -491,7 +525,8 @@ def render_seed_data_markdown() -> str:
             "## Seeded feature coverage",
             "",
             "- Accounts and profiles; multiple organization memberships; all five organization roles.",
-            "- General, school, hotel, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet. CYBREZ Demo Logistics Nairobi has vehicles, drivers and deliveries.",
+            "- CYBREZ Demo Restaurant Nairobi has a menu, five tables with a QR code and orders. It also cooks for CYBREZ Demo Hotel Nairobi, where guests can book, check in, order and check out with a link.",
+            "- General, school, hotel, restaurant, and logistics organizations. CYBREZ Demo Hotel Nairobi has room types, rooms, bookings, housekeeping and guest orders. The second hotel has no rooms yet. CYBREZ Demo Logistics Nairobi has vehicles, drivers and deliveries.",
             "- CYBREZ Demo University has schools, departments, a Registry, programmes, semesters, courses and four students. The Nairobi hotel and logistics company have departments with heads. All three have a task that waits for approval and a request that waits for an answer.",
             "- Departments, projects and tasks with varied statuses/priorities, assignees, reviewers, overdue due dates, comments, and empty project states.",
             "- Pending, accepted, and expired invitations; read and unread notifications; activity history.",
@@ -1912,8 +1947,14 @@ def _seed_hotel(
     if db.query(HotelRoom.id).filter(HotelRoom.organization_id == hotel_id).first():
         return
     types = {
-        name: HotelRoomType(organization_id=hotel_id, name=name, capacity=capacity)
-        for name, capacity in (("Single", 1), ("Double", 2), ("Family", 4))
+        name: HotelRoomType(
+            organization_id=hotel_id, name=name, capacity=capacity, nightly_price=price
+        )
+        for name, capacity, price in (
+            ("Single", 1, 4500),
+            ("Double", 2, 7000),
+            ("Family", 4, 11000),
+        )
     }
     db.add_all(types.values())
     db.flush()
@@ -1954,8 +1995,11 @@ def _seed_hotel(
             check_in=today + timedelta(days=first),
             check_out=today + timedelta(days=last),
             status=status,
+            nightly_price=rooms[room].room_type.nightly_price,
             created_by=users[8].public_id,
         )
+    # This guest has left, and paid for three nights.
+    bookings["Demo Guest Chloe"].amount_paid = 3 * types["Single"].nightly_price
     db.add_all(bookings.values())
     db.flush()
     guest = bookings["Demo Guest Amina"]
@@ -1973,6 +2017,89 @@ def _seed_hotel(
                 details=details,
                 status=status,
                 created_by=users[8].public_id,
+            )
+        )
+    db.commit()
+
+
+def _seed_restaurant(
+    db: Session, users: dict[int, User], organizations: dict[str, Organization]
+) -> None:
+    place = organizations["restaurant_nairobi"]
+    hotel = organizations["hotel_nairobi"]
+    place_id = place.public_id
+    if db.query(MenuItem.id).filter(MenuItem.organization_id == place_id).first():
+        return
+    restaurant = own_restaurant(db, place)
+    restaurant.payment_note = "Demo: pay at the counter, or with M-Pesa till 000000."
+    menu = {
+        name: MenuItem(
+            organization_id=place_id,
+            section=section,
+            name=name,
+            description=description,
+            price=price,
+            is_available=name != "Fish of the day",
+        )
+        for section, name, description, price in (
+            ("Starters", "Samosa", "Two pieces, beef or vegetable", 150),
+            ("Starters", "Soup of the day", None, 250),
+            ("Main dishes", "Pilau with kachumbari", "Spiced rice with beef", 550),
+            ("Main dishes", "Chicken and chips", None, 700),
+            ("Main dishes", "Fish of the day", "With ugali and greens", 900),
+            ("Drinks", "Kenyan tea", None, 100),
+            ("Drinks", "Fresh mango juice", None, 250),
+            ("Drinks", "Water", "Half a litre", 80),
+        )
+    }
+    tables = [
+        RestaurantTable(organization_id=place_id, name=name)
+        for name in ("Table 1", "Table 2", "Table 3", "Table 4", "Takeaway")
+    ]
+    db.add_all([*menu.values(), *tables])
+    db.flush()
+
+    settings = guest_settings(db, hotel.public_id)
+    settings.restaurant_id = restaurant.id
+    settings.online_booking = True
+    settings.arrival_note = "Demo: your key is in the box next to the door. Breakfast is from 06:30."
+    settings.payment_note = "Demo: pay at the front desk, or with M-Pesa till 000000."
+    stay = (
+        db.query(HotelBooking)
+        .filter(
+            HotelBooking.organization_id == hotel.public_id,
+            HotelBooking.status == "checked_in",
+        )
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    for number, (table, status, minutes, note, dishes) in enumerate(
+        (
+            (tables[0], "served", 95, None, {"Samosa": 2, "Kenyan tea": 2}),
+            (tables[2], "cooking", 12, "No onions please", {"Pilau with kachumbari": 1}),
+            (None, "new", 4, None, {"Chicken and chips": 1, "Water": 2}),
+            (tables[1], "new", 2, None, {"Soup of the day": 2, "Fresh mango juice": 2}),
+        ),
+        start=1,
+    ):
+        lines = [
+            RestaurantOrderLine(name=name, price=menu[name].price, quantity=quantity)
+            for name, quantity in dishes.items()
+        ]
+        db.add(
+            RestaurantOrder(
+                organization_id=place_id,
+                number=number,
+                request_key=uuid4(),
+                table_id=table.id if table else None,
+                booking_id=None if table else stay.id,
+                on_room_bill=table is None,
+                place=table.name if table else f"Room {stay.room.number}, {hotel.name}",
+                note=note,
+                status=status,
+                total=sum(line.price * line.quantity for line in lines),
+                created_at=now - timedelta(minutes=minutes),
+                lines=lines,
             )
         )
     db.commit()
@@ -2260,7 +2387,7 @@ def _seed_company_departments(
             {"name": "Front Office", "function": "front_office"},
             {"name": "Housekeeping", "function": "housekeeping"},
             {"name": "Food and Beverage", "function": "food_beverage"},
-            {"name": "Kitchen"},
+            {"name": "Kitchen", "function": "kitchen"},
             {"name": "Maintenance"},
         ],
         [
@@ -2277,6 +2404,18 @@ def _seed_company_departments(
             ("Demo: Check the group booking", "All 14 names are confirmed."),
             "Demo: Update the price list",
         )
+
+    _seed_structure(
+        db, users[8], organizations["restaurant_nairobi"],
+        [
+            {"name": "Kitchen", "function": "kitchen"},
+            {"name": "Service and Counter"},
+        ],
+        [
+            ("Kitchen", users[13], "head", "Head Chef"),
+            ("Kitchen", users[44], "member", "Cook"),
+        ],
+    )
 
     company = organizations["logistics_nairobi"]
     units = _seed_structure(
@@ -2314,6 +2453,7 @@ def seed_database(db: Session) -> None:
     _seed_marketplace_and_messages(db, users)
     _seed_announcements_and_events(db, users, organizations)
     _seed_hotel(db, users, organizations)
+    _seed_restaurant(db, users, organizations)
     _seed_logistics(db, users, organizations)
     _seed_university(db, users, organizations)
     _seed_company_departments(db, users, organizations)

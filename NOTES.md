@@ -1,15 +1,16 @@
 # Notes
 
-Last updated 28 December 2026. The newest work is on the branch
-`feature/org-structure` in both repos. It also has the work of
+Last updated 29 December 2026. The newest work is on the branch
+`feature/restaurant` in both repos. It also has the work of
+`feature/org-structure`,
 `feature/platform-blocks`, `feature/finish-and-harden` and (website)
 `feature/marketing-site`. Nothing was merged into `main` and nothing was deployed.
 
 ## Database updates
 
-**Do this first.** The departments work has 5 new database updates. Your local
-`cybrez` database does not have them yet (it is at `f3c7e5a9db42`; the newest is
-`fc0c43b3e6c3`). Until you run this on the new branch, the app shows errors:
+**Do this first.** The restaurant work has 1 new database update. Your local
+`cybrez` database does not have it yet (it is at `fc0c43b3e6c3`; the newest is
+`bfd99d821bce`). Until you run this on the new branch, the app shows errors:
 
 ```powershell
 cd C:\CYBREZ\Cybrez-core-api
@@ -64,6 +65,20 @@ folder to a USB drive. `BACKUP.md` explains how, and how to restore.
 - Housekeeping board: to clean, to inspect, ready.
 - Guest orders: new, in progress, delivered, cancelled.
 
+### Restaurant and guest links (branch `feature/restaurant`)
+
+- **Restaurant** is a new type of organization. A hotel can also switch on its
+  own restaurant, or connect one whose owner or admin is the same person.
+- **Guests need no account.** A long secret in the link or QR code opens one
+  table, one order, one hotel stay or one hotel page, and nothing else.
+- **Ordering:** the server decides the price. Sending twice orders once. The
+  guest follows the order, and can cancel it until cooking starts.
+- **Kitchen screen:** new, cooking, ready. It reloads every 5 seconds.
+- **Records:** paid, not paid, on a room bill, and what was sold.
+- **Hotel guests** book, check in, order food, ask for things, see their bill and
+  check out by themselves. The owner decides what is allowed.
+- **Room service** goes to the connected kitchen and onto the room bill.
+
 ### Logistics (Block C)
 
 - Vehicles, drivers and deliveries. One driver and one vehicle can only do one
@@ -92,7 +107,12 @@ folder to a USB drive. `BACKUP.md` explains how, and how to restore.
   installed. See "The mobile repo" below.
 - The app needs internet. It cannot save work while offline.
 - No push messages on the phone.
-- Hotel: no prices, bills or payments. Guests cannot book or order themselves.
+- **No online payment.** CYBREZ writes down what is paid, but a person must take
+  the money and mark it. This is the one step that still needs staff.
+- Guests do not get their link by SMS or email. Staff send it, or the guest sees
+  it after booking online.
+- Laundry and other requests have no price, so they are not on the bill.
+- Dishes have no pictures or choices such as size and extras.
 - Logistics: one delivery has one pick-up and one drop-off. No maps or tracking.
 - Messages are only between two people, and new ones appear after about
   5 seconds, not instantly.
@@ -182,6 +202,23 @@ From before:
 - Tests always use the separate `cybrez_test` database and refuse any database
   without "test" in its name, because they delete all tables.
 
+Restaurant and guest links:
+
+- Guests can check in only on the day of arrival and only if the room is ready.
+  They can check out only when the bill is paid and nothing is on its way.
+  Staff can still check out a guest who has not paid.
+- **Nobody checks an ID.** Many countries want hotels to register guests. Ask what
+  the rule is where you work before you switch on check-in by link.
+- Online booking starts switched off. At most 30 nights, one year ahead, and 3
+  waiting bookings per phone number.
+- A photo of a table's code also works away from the restaurant. The kitchen can
+  cancel an order, and **New code** stops the old one. One place can have at most
+  30 open orders.
+- The price of a room is that of the day of booking. Older bookings have price 0.
+- The currency starts as KES. It is fixed after the first order or priced booking.
+- When a hotel uses another organization's restaurant, that kitchen sees the
+  room number and the order, not the guest's name or phone number.
+
 Departments and students:
 
 - Organizations that existed before keep working. Their people are shown as "Not
@@ -251,6 +288,17 @@ window. Invite the second one as **employee**.
 9. Check in, add a guest order, move it to Delivered, then check out. The room
    must appear under "To clean" in **Housekeeping**.
 
+**Restaurant and guest links** (make an organization of type Restaurant)
+
+- In **Menu** add two dishes. In **Tables and QR codes** add a table and press
+  **Open**. That is what a guest sees. Send an order.
+- Open **Kitchen** in the first window. The order appears within 5 seconds. Move
+  it along, and watch the guest's page change.
+- In your hotel, give a room type a price. In **Guest links**, connect your
+  restaurant and turn on online booking. Press **Open** under the code and book a
+  room. Check in, order food, and look at the bill.
+- In **Bookings > Bill and link** save the payment. Now the guest can check out.
+
 **Logistics** (make an organization of type Logistics)
 
 10. Add a vehicle and make the second person a driver. Add a delivery and
@@ -285,7 +333,7 @@ npm.cmd run build
 npm.cmd run lint
 ```
 
-Result: 352 backend tests and 24 website tests pass. The website checks pass with
+Result: 380 backend tests and 31 website tests pass. The website checks pass with
 one old, harmless warning in `ThemeContext.tsx`.
 
 ## What only you can do
@@ -304,5 +352,5 @@ one old, harmless warning in `ThemeContext.tsx`.
   ask for them to be deleted. Nothing is deleted automatically.
 - Buy a domain, and open real hosting, database and email accounts.
 - Follow `DEPLOY_CHECKLIST.md` when you are ready.
-- Merge `feature/org-structure` in both repos when you are happy. It already
-  contains `feature/finish-and-harden`.
+- Merge `feature/restaurant` in both repos when you are happy. It already
+  contains all the earlier branches.

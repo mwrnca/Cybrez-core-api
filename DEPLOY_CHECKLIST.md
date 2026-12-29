@@ -52,6 +52,9 @@ Without these, notifications still appear in the app but no email is sent.
 | `RATE_LIMIT_INVITE_CREATE_PER_MINUTE` | `10` | Per person |
 | `RATE_LIMIT_INVITE_RESEND_PER_MINUTE` | `5` | Per person |
 | `RATE_LIMIT_SEARCH_PER_MINUTE` | `60` | Per person |
+| `RATE_LIMIT_GUEST_READ_PER_MINUTE` | `1200` | Guests with a QR code, per internet address. All guests on the Wi-Fi of a restaurant share one address, so keep it high. |
+| `RATE_LIMIT_GUEST_WRITE_PER_MINUTE` | `60` | Orders and requests of guests, per internet address |
+| `RATE_LIMIT_GUEST_BOOKING_PER_MINUTE` | `5` | Online room bookings, per internet address |
 
 ## 4. Website
 

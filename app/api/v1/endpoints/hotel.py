@@ -3,7 +3,8 @@
 Managers set up rooms. Employees work with bookings, housekeeping and orders.
 Viewers can look, but do not see guests' phone numbers and notes.
 """
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -25,18 +26,41 @@ from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.hotel import (
+    AmountPaid,
     BookingInput,
     BookingResponse,
+    GuestLink,
+    HotelGuestSettingsInput,
+    HotelGuestSettingsResponse,
+    HotelRestaurant,
+    HotelRestaurantInput,
     HousekeepingUpdate,
     OrderInput,
     OrderResponse,
     OrderStatusUpdate,
+    RestaurantChoice,
     RoomInput,
     RoomResponse,
     RoomTypeInput,
     RoomTypeResponse,
 )
 from app.services.activity_log_service import ActivityLogService
+from app.services.hotel_service import (
+    bill,
+    cancel_stay,
+    end_stay,
+    ensure_free,
+    food_totals,
+    guest_link,
+    guest_settings,
+    start_stay,
+)
+from app.services.restaurant_service import (
+    change_currency,
+    conflict,
+    hotel_kitchen,
+    own_restaurant,
+)
 from app.services.status_flow import require_step
 
 router = APIRouter(prefix="/organizations/{organization_id}/hotel", tags=["Hotel"])
@@ -61,16 +85,12 @@ def _hotel(
     return require_organization(db, organization_id, user, minimum_role, "hotel")
 
 
-def _conflict(message: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=message)
-
-
 def _save(db: Session, duplicate_message: str) -> None:
     try:
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        raise _conflict(duplicate_message) from error
+        raise conflict(duplicate_message) from error
 
 
 def _log(db, organization, user, action, record, kind, description) -> None:
@@ -144,7 +164,7 @@ def delete_room_type(
     lock_organization(db, organization_id)
     room_type = find_record(db, HotelRoomType, organization_id, room_type_id, "Room type")
     if db.query(HotelRoom.id).filter(HotelRoom.room_type_id == room_type.id).first():
-        raise _conflict("Some rooms still use this type. Change those rooms first.")
+        raise conflict("Some rooms still use this type. Change those rooms first.")
     ActivityLogService.log(
         db, organization.id, current_user.id, "room_type_deleted", "room_type",
         room_type.id, f"Deleted room type '{room_type.name}'",
@@ -241,7 +261,7 @@ def delete_room(
     lock_organization(db, organization_id)
     room = find_record(db, HotelRoom, organization_id, room_id, "Room")
     if db.query(HotelBooking.id).filter(HotelBooking.room_id == room.id).first():
-        raise _conflict("This room has bookings, so it cannot be deleted.")
+        raise conflict("This room has bookings, so it cannot be deleted.")
     ActivityLogService.log(
         db, organization.id, current_user.id, "room_deleted", "room", room.id,
         f"Deleted room {room.number}",
@@ -273,47 +293,25 @@ def update_housekeeping(
 # --- Bookings ---------------------------------------------------------------
 
 
-def _booking_response(booking: HotelBooking, membership: Membership) -> BookingResponse:
-    response = BookingResponse.model_validate(booking)
-    if not has_role(membership, Roles.EMPLOYEE):
-        response.guest_phone = None
-        response.notes = None
-    return response
+def _booking_responses(
+    db: Session, bookings: list[HotelBooking], membership: Membership
+) -> list[BookingResponse]:
+    food = food_totals(db, [booking.id for booking in bookings])
+    responses = []
+    for booking in bookings:
+        booking.bill = bill(booking, food.get(booking.id, Decimal(0)))
+        response = BookingResponse.model_validate(booking)
+        if not has_role(membership, Roles.EMPLOYEE):
+            response.guest_phone = None
+            response.notes = None
+        responses.append(response)
+    return responses
 
 
-def _ensure_free(
-    db: Session,
-    room: HotelRoom,
-    check_in: date,
-    check_out: date,
-    exclude_id: int | None = None,
-) -> None:
-    """Refuse a stay that overlaps another one in the same room.
-
-    A guest who has not left yet still blocks the room, even after the date
-    they planned to leave.
-    """
-    clash = db.query(HotelBooking).filter(
-        HotelBooking.room_id == room.id,
-        HotelBooking.status.in_(["booked", "checked_in"]),
-        HotelBooking.check_in < check_out,
-        or_(
-            HotelBooking.check_out > check_in,
-            and_(
-                HotelBooking.status == "checked_in",
-                HotelBooking.check_out <= date.today(),
-                check_in <= date.today(),
-            ),
-        ),
-    )
-    if exclude_id is not None:
-        clash = clash.filter(HotelBooking.id != exclude_id)
-    other = clash.first()
-    if other is not None:
-        raise _conflict(
-            f"Room {room.number} is already booked from {other.check_in} "
-            f"to {other.check_out}."
-        )
+def _booking_response(
+    db: Session, booking: HotelBooking, membership: Membership
+) -> BookingResponse:
+    return _booking_responses(db, [booking], membership)[0]
 
 
 def _require_space(room: HotelRoom, guests: int) -> None:
@@ -351,7 +349,7 @@ def list_bookings(
         )
         .order_by(HotelBooking.check_in, HotelBooking.id)
     )
-    return [_booking_response(booking, membership) for booking in bookings]
+    return _booking_responses(db, bookings.all(), membership)
 
 
 @router.post(
@@ -367,18 +365,19 @@ def create_booking(
     lock_organization(db, organization_id)
     room = find_record(db, HotelRoom, organization_id, data.room_id, "Room")
     _require_space(room, data.guests)
-    _ensure_free(db, room, data.check_in, data.check_out)
+    ensure_free(db, room, data.check_in, data.check_out)
     booking = HotelBooking(
         organization_id=organization_id,
         room_id=room.id,
         created_by=current_user.public_id,
+        nightly_price=room.room_type.nightly_price,
         **data.model_dump(exclude={"room_id"}),
     )
     db.add(booking)
     db.commit()
     _log(db, organization, current_user, "booking_created", booking, "booking",
          f"Booked room {room.number} from {data.check_in} to {data.check_out}")
-    return _booking_response(booking, membership)
+    return _booking_response(db, booking, membership)
 
 
 def _locked_booking(db: Session, organization_id: UUID, booking_id: UUID) -> HotelBooking:
@@ -397,21 +396,23 @@ def update_booking(
     organization, membership = _hotel(db, organization_id, current_user, Roles.EMPLOYEE)
     booking = _locked_booking(db, organization_id, booking_id)
     if booking.status not in {"booked", "checked_in"}:
-        raise _conflict("This booking is finished, so it cannot be changed.")
+        raise conflict("This booking is finished, so it cannot be changed.")
     room = find_record(db, HotelRoom, organization_id, data.room_id, "Room")
     if booking.status == "checked_in" and (
         room.id != booking.room_id or data.check_in != booking.check_in
     ):
-        raise _conflict("The guest is already in this room. Only the end can change.")
+        raise conflict("The guest is already in this room. Only the end can change.")
     _require_space(room, data.guests)
-    _ensure_free(db, room, data.check_in, data.check_out, exclude_id=booking.id)
+    ensure_free(db, room, data.check_in, data.check_out, exclude_id=booking.id)
     for key, value in data.model_dump(exclude={"room_id"}).items():
         setattr(booking, key, value)
+    if room.room_type_id != booking.room.room_type_id:
+        booking.nightly_price = room.room_type.nightly_price
     booking.room_id = room.id
     db.commit()
     _log(db, organization, current_user, "booking_updated", booking, "booking",
          f"Changed booking for room {room.number}: {data.check_in} to {data.check_out}")
-    return _booking_response(booking, membership)
+    return _booking_response(db, booking, membership)
 
 
 @router.post("/bookings/{booking_id}/check-in", response_model=BookingResponse)
@@ -423,29 +424,8 @@ def check_in(
 ):
     organization, membership = _hotel(db, organization_id, current_user, Roles.EMPLOYEE)
     booking = _locked_booking(db, organization_id, booking_id)
-    if booking.status != "booked":
-        raise _conflict("Only a booking that is waiting can be checked in.")
-    today = date.today()
-    # One day of room, because the server may be in another time zone.
-    if booking.check_in > today + timedelta(days=1):
-        raise _conflict("It is too early. Change the dates of the booking first.")
-    if booking.check_out < today:
-        raise _conflict("These dates have passed. Change the booking first.")
-    if booking.room.housekeeping_status != "ready":
-        raise _conflict(f"Room {booking.room.number} is not ready yet.")
-    _ensure_free(
-        db,
-        booking.room,
-        min(booking.check_in, today),
-        booking.check_out,
-        exclude_id=booking.id,
-    )
-    booking.status = "checked_in"
-    booking.checked_in_at = datetime.now(timezone.utc)
-    db.commit()
-    _log(db, organization, current_user, "guest_checked_in", booking, "booking",
-         f"Guest checked in to room {booking.room.number}")
-    return _booking_response(booking, membership)
+    start_stay(db, organization, booking, current_user.id)
+    return _booking_response(db, booking, membership)
 
 
 @router.post("/bookings/{booking_id}/check-out", response_model=BookingResponse)
@@ -457,25 +437,8 @@ def check_out(
 ):
     organization, membership = _hotel(db, organization_id, current_user, Roles.EMPLOYEE)
     booking = _locked_booking(db, organization_id, booking_id)
-    if booking.status != "checked_in":
-        raise _conflict("This guest is not checked in.")
-    if (
-        db.query(HotelOrder.id)
-        .filter(
-            HotelOrder.booking_id == booking.id,
-            HotelOrder.status.in_(["new", "in_progress"]),
-        )
-        .first()
-    ):
-        raise _conflict("Deliver or cancel this guest's open orders first.")
-    booking.status = "checked_out"
-    booking.checked_out_at = datetime.now(timezone.utc)
-    booking.room.housekeeping_status = "clean"
-    booking.room.housekeeping_note = None
-    db.commit()
-    _log(db, organization, current_user, "guest_checked_out", booking, "booking",
-         f"Guest checked out of room {booking.room.number}")
-    return _booking_response(booking, membership)
+    end_stay(db, organization, booking, current_user.id)
+    return _booking_response(db, booking, membership)
 
 
 @router.post("/bookings/{booking_id}/cancel", response_model=BookingResponse)
@@ -487,13 +450,163 @@ def cancel_booking(
 ):
     organization, membership = _hotel(db, organization_id, current_user, Roles.EMPLOYEE)
     booking = _locked_booking(db, organization_id, booking_id)
-    if booking.status != "booked":
-        raise _conflict("Only a booking that is waiting can be cancelled.")
-    booking.status = "cancelled"
+    cancel_stay(db, organization, booking, current_user.id)
+    return _booking_response(db, booking, membership)
+
+
+@router.put("/bookings/{booking_id}/paid", response_model=BookingResponse)
+def set_amount_paid(
+    organization_id: UUID,
+    booking_id: UUID,
+    data: AmountPaid,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The total this guest paid so far. CYBREZ does not move any money."""
+    organization, membership = _hotel(db, organization_id, current_user, Roles.EMPLOYEE)
+    booking = _locked_booking(db, organization_id, booking_id)
+    booking.amount_paid = data.amount_paid
     db.commit()
-    _log(db, organization, current_user, "booking_cancelled", booking, "booking",
-         f"Cancelled booking for room {booking.room.number}")
-    return _booking_response(booking, membership)
+    _log(db, organization, current_user, "booking_paid", booking, "booking",
+         f"Room {booking.room.number}: paid {data.amount_paid} in total")
+    return _booking_response(db, booking, membership)
+
+
+@router.post("/bookings/{booking_id}/guest-link", response_model=GuestLink)
+def get_guest_link(
+    organization_id: UUID,
+    booking_id: UUID,
+    new: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The guest's own page. Whoever has this link can use it."""
+    organization, _ = _hotel(db, organization_id, current_user, Roles.EMPLOYEE)
+    booking = _locked_booking(db, organization_id, booking_id)
+    token = guest_link(db, booking, new=new)
+    if new:
+        _log(db, organization, current_user, "guest_link_changed", booking, "booking",
+             f"Made a new guest link for room {booking.room.number}")
+    return {"token": token}
+
+
+# --- What guests may do themselves ------------------------------------------
+
+
+def _guest_settings(db: Session, organization: Organization) -> HotelGuestSettingsResponse:
+    settings = guest_settings(db, organization.public_id)
+    kitchen = hotel_kitchen(db, settings)
+    return HotelGuestSettingsResponse(
+        token=settings.token,
+        online_booking=settings.online_booking,
+        self_check_in=settings.self_check_in,
+        arrival_note=settings.arrival_note,
+        payment_note=settings.payment_note,
+        currency=organization.currency,
+        restaurant=kitchen
+        and HotelRestaurant(
+            organization_id=kitchen[0].public_id,
+            name=kitchen[0].name,
+            is_own=kitchen[0].public_id == organization.public_id,
+        ),
+    )
+
+
+@router.get("/guest-settings", response_model=HotelGuestSettingsResponse)
+def get_guest_settings(
+    organization_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization, _ = _hotel(db, organization_id, current_user)
+    return _guest_settings(db, organization)
+
+
+@router.put("/guest-settings", response_model=HotelGuestSettingsResponse)
+def update_guest_settings(
+    organization_id: UUID,
+    data: HotelGuestSettingsInput,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization, _ = _hotel(db, organization_id, current_user, Roles.MANAGER)
+    settings = guest_settings(db, organization_id)
+    lock_organization(db, organization_id)
+    change_currency(db, organization, data.currency)
+    settings.online_booking = data.online_booking
+    settings.self_check_in = data.self_check_in
+    settings.arrival_note = data.arrival_note or None
+    settings.payment_note = data.payment_note or None
+    db.commit()
+    _log(db, organization, current_user, "guest_settings_updated", settings, "hotel",
+         "Changed what guests can do themselves")
+    return _guest_settings(db, organization)
+
+
+def _my_restaurants(db: Session, user: User):
+    """Restaurants this person runs, as owner or admin."""
+    return (
+        db.query(Organization)
+        .join(Membership, Membership.organization_id == Organization.public_id)
+        .filter(
+            Membership.user_id == user.public_id,
+            Membership.role.in_([Roles.OWNER, Roles.ADMIN]),
+            Organization.organization_type == "restaurant",
+            Organization.deleted_at.is_(None),
+        )
+    )
+
+
+@router.get("/restaurant-choices", response_model=list[RestaurantChoice])
+def list_restaurant_choices(
+    organization_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _hotel(db, organization_id, current_user, Roles.ADMIN)
+    return [
+        RestaurantChoice(organization_id=item.public_id, name=item.name)
+        for item in _my_restaurants(db, current_user).order_by(Organization.name)
+    ]
+
+
+@router.put("/restaurant", response_model=HotelGuestSettingsResponse)
+def choose_restaurant(
+    organization_id: UUID,
+    data: HotelRestaurantInput,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """No restaurant, the hotel's own, or one that this person also runs."""
+    organization, _ = _hotel(db, organization_id, current_user, Roles.ADMIN)
+    settings = guest_settings(db, organization_id)
+    if data.kind == "none":
+        settings.restaurant_id = None
+        name = "no restaurant"
+    elif data.kind == "own":
+        settings.restaurant_id = own_restaurant(db, organization).id
+        name = "its own restaurant"
+    else:
+        other = (
+            _my_restaurants(db, current_user)
+            .filter(Organization.public_id == data.organization_id)
+            .first()
+        )
+        if other is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found."
+            )
+        if other.currency != organization.currency:
+            raise conflict(
+                f"The restaurant uses {other.currency} and the hotel uses "
+                f"{organization.currency}. Both need the same currency."
+            )
+        settings.restaurant_id = own_restaurant(db, other).id
+        name = other.name
+    db.commit()
+    _log(db, organization, current_user, "hotel_restaurant_changed", settings, "hotel",
+         f"Room service now comes from {name}")
+    return _guest_settings(db, organization)
 
 
 # --- Guest orders -----------------------------------------------------------
@@ -528,7 +641,7 @@ def create_order(
     organization, _ = _hotel(db, organization_id, current_user, Roles.EMPLOYEE)
     booking = _locked_booking(db, organization_id, data.booking_id)
     if booking.status != "checked_in":
-        raise _conflict("Only a guest who is checked in can order.")
+        raise conflict("Only a guest who is checked in can order.")
     order = HotelOrder(
         organization_id=organization_id,
         booking_id=booking.id,

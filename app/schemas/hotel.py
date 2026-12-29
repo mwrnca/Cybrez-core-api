@@ -1,10 +1,11 @@
 from datetime import date, datetime
-from typing import Literal
+from decimal import Decimal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.schemas.common import optional_text, text
+from app.schemas.common import Currency, Money, Price, optional_text, text
 from app.schemas.shared_core import FromRecord
 
 HousekeepingStatus = Literal["clean", "inspect", "ready"]
@@ -17,6 +18,7 @@ class RoomTypeInput(BaseModel):
     name: text(80)
     description: optional_text(1000) = None
     capacity: int = Field(ge=1, le=50)
+    nightly_price: Price = Decimal(0)
 
 
 class RoomTypeResponse(FromRecord):
@@ -24,6 +26,7 @@ class RoomTypeResponse(FromRecord):
     name: str
     description: str | None
     capacity: int
+    nightly_price: Money
 
 
 class RoomInput(BaseModel):
@@ -65,6 +68,16 @@ class BookingInput(BaseModel):
         return self
 
 
+class Bill(BaseModel):
+    nights: int
+    nightly_price: Money
+    room: Money
+    food: Money
+    total: Money
+    paid: Money
+    due: Money
+
+
 class BookingResponse(FromRecord):
     public_id: UUID
     room_public_id: UUID
@@ -78,6 +91,57 @@ class BookingResponse(FromRecord):
     notes: str | None
     checked_in_at: datetime | None
     checked_out_at: datetime | None
+    booked_online: bool
+    bill: Bill
+
+
+class AmountPaid(BaseModel):
+    amount_paid: Annotated[
+        Decimal, Field(ge=0, le=1_000_000_000, decimal_places=2)
+    ]
+
+
+class GuestLink(BaseModel):
+    token: str
+
+
+class RestaurantChoice(BaseModel):
+    organization_id: UUID
+    name: str
+
+
+class HotelRestaurant(RestaurantChoice):
+    # The hotel's own restaurant, not another organization's.
+    is_own: bool
+
+
+class HotelGuestSettingsResponse(BaseModel):
+    token: str
+    online_booking: bool
+    self_check_in: bool
+    arrival_note: str | None
+    payment_note: str | None
+    currency: str
+    restaurant: HotelRestaurant | None
+
+
+class HotelGuestSettingsInput(BaseModel):
+    online_booking: bool
+    self_check_in: bool
+    arrival_note: optional_text(2000) = None
+    payment_note: optional_text(500) = None
+    currency: Currency
+
+
+class HotelRestaurantInput(BaseModel):
+    kind: Literal["none", "own", "linked"]
+    organization_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def check_choice(self):
+        if self.kind == "linked" and self.organization_id is None:
+            raise ValueError("Choose a restaurant.")
+        return self
 
 
 class OrderInput(BaseModel):
